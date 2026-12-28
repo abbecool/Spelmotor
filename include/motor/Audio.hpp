@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <memory>
 #include <string>
 
 struct MIX_Audio;
@@ -9,19 +10,29 @@ struct MIX_Track;
 
 namespace motor
 {
+struct AudioDeleter
+{
+    void operator()(MIX_Audio* audio) const noexcept;
+};
+
+struct TrackDeleter
+{
+    void operator()(MIX_Track* track) const noexcept;
+};
+
 class Audio
 {
+    using AudioResource = std::unique_ptr<MIX_Audio, AudioDeleter>;
+    using TrackResource = std::unique_ptr<MIX_Track, TrackDeleter>;
+
     MIX_Mixer* m_mixer = nullptr;
-    std::map<std::string, MIX_Audio*> m_audio;
-    std::map<std::string, MIX_Audio*> m_music;
-    std::map<std::string, MIX_Track*> m_musicTracks;
+    std::map<std::string, AudioResource> m_audio;
+    std::map<std::string, AudioResource> m_music;
+    std::map<std::string, TrackResource> m_musicTracks;
     bool m_audioSubsystemInitialized = false;
     bool m_mixerInitialized = false;
 
     bool ensureMixer();
-    MIX_Audio* findAudio(const std::string& name) const;
-    MIX_Audio* findMusic(const std::string& name) const;
-
 public:
     Audio() = default;
     ~Audio();

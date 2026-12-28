@@ -5,27 +5,63 @@
 
 #include <iostream>
 #include <stdexcept>
+#include <utility>
 
 namespace motor
 {
-Audio::~Audio()
+void AudioDeleter::operator()(MIX_Audio* audio) const noexcept
 {
-    for (auto& [name, track] : m_musicTracks)
-    {
-        MIX_DestroyTrack(track);
-    }
-    m_musicTracks.clear();
-
-    for (auto& [name, audio] : m_audio)
+    if (audio)
     {
         MIX_DestroyAudio(audio);
     }
-    m_audio.clear();
+}
 
-    for (auto& [name, music] : m_music)
+void TrackDeleter::operator()(MIX_Track* track) const noexcept
+{
+    if (track)
     {
-        MIX_DestroyAudio(music);
+        MIX_DestroyTrack(track);
     }
+}
+
+namespace
+{
+using AudioResource = std::unique_ptr<MIX_Audio, AudioDeleter>;
+using TrackResource = std::unique_ptr<MIX_Track, TrackDeleter>;
+
+template <typename Resources>
+MIX_Audio* findResource(const Resources& resources, const std::string& name,
+                        const char* kind)
+{
+    try
+    {
+        return resources.at(name).get();
+    }
+    catch (const std::out_of_range&)
+    {
+        std::cerr << kind << " not found: " << name << std::endl;
+        throw;
+    }
+}
+
+AudioResource loadResource(MIX_Mixer* mixer, const std::string& name,
+                           const std::string& path, const char* kind)
+{
+    AudioResource resource(MIX_LoadAudio(mixer, path.c_str(), true));
+    if (!resource)
+    {
+        std::cerr << "Failed to load " << kind << " '" << name << "' from "
+                  << path << "! SDL_Error: " << SDL_GetError() << std::endl;
+    }
+    return resource;
+}
+} // namespace
+
+Audio::~Audio()
+{
+    m_musicTracks.clear();
+    m_audio.clear();
     m_music.clear();
 
     if (m_mixer)
@@ -83,50 +119,18 @@ bool Audio::ensureMixer()
     return true;
 }
 
-MIX_Audio* Audio::findAudio(const std::string& name) const
-{
-    try
-    {
-        return m_audio.at(name);
-    }
-    catch (const std::out_of_range&)
-    {
-        std::cerr << "Audio not found: " << name << std::endl;
-        throw;
-    }
-}
-
-MIX_Audio* Audio::findMusic(const std::string& name) const
-{
-    try
-    {
-        return m_music.at(name);
-    }
-    catch (const std::out_of_range&)
-    {
-        std::cerr << "Music not found: " << name << std::endl;
-        throw;
-    }
-}
-
 void Audio::loadAudio(const std::string& name, const std::string& path)
 {
     if (!ensureMixer())
     {
         return;
     }
-    MIX_Audio* audio = MIX_LoadAudio(m_mixer, path.c_str(), true);
+    AudioResource audio = loadResource(m_mixer, name, path, "audio");
     if (!audio)
     {
-        std::cerr << "Failed to load audio '" << name << "' from " << path
-                  << "! SDL_Error: " << SDL_GetError() << std::endl;
         return;
     }
-    if (auto it = m_audio.find(name); it != m_audio.end())
-    {
-        MIX_DestroyAudio(it->second);
-    }
-    m_audio[name] = audio;
+    m_audio.insert_or_assign(name, std::move(audio));
 }
 
 void Audio::loadMusic(const std::string& name, const std::string& path)
@@ -135,23 +139,48 @@ void Audio::loadMusic(const std::string& name, const std::string& path)
     {
         return;
     }
-    MIX_Audio* music = MIX_LoadAudio(m_mixer, path.c_str(), true);
+    AudioResource music = loadResource(m_mixer, name, path, "music");
     if (!music)
     {
-        std::cerr << "Failed to load music '" << name << "' from " << path
-                  << "! SDL_Error: " << SDL_GetError() << std::endl;
         return;
     }
-    if (auto track = m_musicTracks.find(name); track != m_musicTracks.end())
+
+    auto currentMusic = m_music.find(name);
+    auto currentTrack = m_musicTracks.find(name);
+    if (currentMusic == m_music.end())
     {
-        MIX_DestroyTrack(track->second);
-        m_musicTracks.erase(track);
+        m_music.emplace(name, std::move(music));
+        return;
     }
-    if (auto it = m_music.find(name); it != m_music.end())
+
+    if (currentTrack == m_musicTracks.end() || !currentTrack->second)
     {
-        MIX_DestroyAudio(it->second);
+        currentMusic->second = std::move(music);
+        return;
     }
-    m_music[name] = music;
+
+    // Prepare the replacement track before touching either live entry. This
+    // keeps the old music usable if track creation or attachment fails.
+    TrackResource replacementTrack(MIX_CreateTrack(m_mixer));
+    if (!replacementTrack)
+    {
+        std::cerr << "Failed to create music track: " << name
+                  << ", SDL_Error: " << SDL_GetError() << std::endl;
+        return;
+    }
+    if (!MIX_SetTrackAudio(replacementTrack.get(), music.get()))
+    {
+        std::cerr << "Failed to set music track: " << name
+                  << ", SDL_Error: " << SDL_GetError() << std::endl;
+        return;
+    }
+
+    TrackResource oldTrack = std::move(currentTrack->second);
+    currentTrack->second = std::move(replacementTrack);
+    AudioResource oldMusic = std::move(currentMusic->second);
+    currentMusic->second = std::move(music);
+    oldTrack.reset();
+    oldMusic.reset();
 }
 
 void Audio::playAudio(const std::string& name)
@@ -160,7 +189,7 @@ void Audio::playAudio(const std::string& name)
     {
         return;
     }
-    MIX_Audio* audio = findAudio(name);
+    MIX_Audio* audio = findResource(m_audio, name, "Audio");
     if (!MIX_PlayAudio(m_mixer, audio))
     {
         std::cerr << "Failed to play audio: " << name
@@ -174,18 +203,20 @@ void Audio::playMusic(const std::string& name, int loops)
     {
         return;
     }
-    MIX_Audio* music = findMusic(name);
-    MIX_Track*& track = m_musicTracks[name];
-    if (!track)
+    MIX_Audio* music = findResource(m_music, name, "Music");
+    auto trackIt = m_musicTracks.find(name);
+    if (trackIt == m_musicTracks.end())
     {
-        track = MIX_CreateTrack(m_mixer);
+        TrackResource track(MIX_CreateTrack(m_mixer));
         if (!track)
         {
             std::cerr << "Failed to create music track: " << name
                       << ", SDL_Error: " << SDL_GetError() << std::endl;
             return;
         }
+        trackIt = m_musicTracks.emplace(name, std::move(track)).first;
     }
+    MIX_Track* track = trackIt->second.get();
     if (!MIX_SetTrackAudio(track, music))
     {
         std::cerr << "Failed to set music track: " << name
