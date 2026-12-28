@@ -1,0 +1,17 @@
+# Spelmotor
+
+Spelmotor is the home of **motor** and its **Game templates**.
+
+## Language
+
+**motor**:
+The engine shared by 2D and 3D **Games**, independent of any one game's rules or content.
+
+**Game**:
+A playable project with its own rules, content and presentation built using **motor**.
+
+**Scene**:
+A distinct part of a **Game**, such as gameplay or an inventory. A single **Scene** can combine 2D and 3D elements.
+
+**Game template**:
+A small playable **Game** that demonstrates **motor** and serves as a starting point for an independent **Game**.
