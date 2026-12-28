@@ -185,15 +185,17 @@ void Collisions::insertColliderProxy(EntityID entityID, size_t shapeIndex,
     tree.insert(proxyIndex, proxy.center, proxy.size);
 }
 
-Vec2 Collisions::calculateDelta(Vec2 aPos, Vec2 aSize, Vec2 bPos,
-                                      Vec2 bSize) const
+Vec2 Collisions::calculateDelta(const ShapeBounds& first,
+                                const ShapeBounds& second) const
 {
-    return ((aPos + aSize) - (bPos + bSize)).abs_elem();
+    return ((first.topLeft + first.halfSize) -
+            (second.topLeft + second.halfSize))
+        .abs_elem();
 }
 
 Vec2 Collisions::calculateHorizontalMovement(
-    const Vec2& aPos, const Vec2& aSize, const Vec2& bPos, const Vec2& bSize,
-    const Vec2& overlap, const Vec2& prevOverlap) const
+    const ShapeBounds& first, const ShapeBounds& second, const Vec2& overlap,
+    const Vec2& prevOverlap) const
 {
     Vec2 move = {0, 0};
     if (prevOverlap.y <= 0)
@@ -201,11 +203,13 @@ Vec2 Collisions::calculateHorizontalMovement(
         return move;
     }
 
-    if ((aPos.x + aSize.x) > (bPos.x + bSize.x))
+    if ((first.topLeft.x + first.halfSize.x) >
+        (second.topLeft.x + second.halfSize.x))
     {
         move += Vec2{overlap.x, 0.0f};
     }
-    if ((aPos.x + aSize.x) < (bPos.x + bSize.x))
+    if ((first.topLeft.x + first.halfSize.x) <
+        (second.topLeft.x + second.halfSize.x))
     {
         move -= Vec2{overlap.x, 0.0f};
     }
@@ -213,8 +217,8 @@ Vec2 Collisions::calculateHorizontalMovement(
 }
 
 Vec2 Collisions::calculateVerticalMovement(
-    const Vec2& aPos, const Vec2& aSize, const Vec2& bPos, const Vec2& bSize,
-    const Vec2& overlap, const Vec2& prevOverlap) const
+    const ShapeBounds& first, const ShapeBounds& second, const Vec2& overlap,
+    const Vec2& prevOverlap) const
 {
     Vec2 move = {0, 0};
     if (prevOverlap.x <= 0)
@@ -222,11 +226,13 @@ Vec2 Collisions::calculateVerticalMovement(
         return move;
     }
 
-    if ((aPos.y + aSize.y / 2) > (bPos.y + bSize.y / 2))
+    if ((first.topLeft.y + first.halfSize.y / 2) >
+        (second.topLeft.y + second.halfSize.y / 2))
     {
         move += Vec2{0.0f, overlap.y};
     }
-    if ((aPos.y + aSize.y / 2) < (bPos.y + bSize.y / 2))
+    if ((first.topLeft.y + first.halfSize.y / 2) <
+        (second.topLeft.y + second.halfSize.y / 2))
     {
         move -= Vec2{0.0f, overlap.y};
     }
@@ -236,24 +242,25 @@ Vec2 Collisions::calculateVerticalMovement(
 Vec2 Collisions::collisionOverlap(const ColliderProxy& first,
                                         const ColliderProxy& second) const
 {
-    const Vec2 firstTopLeft = first.center - first.halfSize;
-    const Vec2 secondTopLeft = second.center - second.halfSize;
-    const Vec2 firstPrevTopLeft = first.prevCenter - first.halfSize;
-    const Vec2 secondPrevTopLeft = second.prevCenter - second.halfSize;
+    const ShapeBounds firstBounds{first.center - first.halfSize,
+                                  first.halfSize};
+    const ShapeBounds secondBounds{second.center - second.halfSize,
+                                   second.halfSize};
+    const ShapeBounds firstPreviousBounds{first.prevCenter - first.halfSize,
+                                          first.halfSize};
+    const ShapeBounds secondPreviousBounds{second.prevCenter - second.halfSize,
+                                           second.halfSize};
 
-    const Vec2 delta = calculateDelta(firstTopLeft, first.halfSize,
-                                      secondTopLeft, second.halfSize);
-    const Vec2 prevDelta = calculateDelta(firstPrevTopLeft, first.halfSize,
-                                          secondPrevTopLeft, second.halfSize);
+    const Vec2 delta = calculateDelta(firstBounds, secondBounds);
+    const Vec2 prevDelta =
+        calculateDelta(firstPreviousBounds, secondPreviousBounds);
     const Vec2 overlap = first.halfSize + second.halfSize - delta;
     const Vec2 prevOverlap = first.halfSize + second.halfSize - prevDelta;
 
-    const Vec2 horizontalMove =
-        calculateHorizontalMovement(firstTopLeft, first.halfSize, secondTopLeft,
-                                    second.halfSize, overlap, prevOverlap);
-    const Vec2 verticalMove =
-        calculateVerticalMovement(firstTopLeft, first.halfSize, secondTopLeft,
-                                  second.halfSize, overlap, prevOverlap);
+    const Vec2 horizontalMove = calculateHorizontalMovement(
+        firstBounds, secondBounds, overlap, prevOverlap);
+    const Vec2 verticalMove = calculateVerticalMovement(
+        firstBounds, secondBounds, overlap, prevOverlap);
 
     return horizontalMove + verticalMove;
 }

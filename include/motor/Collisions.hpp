@@ -44,6 +44,12 @@ struct ColliderProxy
 
 class Collisions
 {
+    struct ShapeBounds
+    {
+        Vec2 topLeft;
+        Vec2 halfSize;
+    };
+
     ECS<Vec2>& m_world;
     std::unique_ptr<Quadtree> m_quadRoot;
     std::unique_ptr<Quadtree> m_staticQuadRoot;
@@ -68,13 +74,14 @@ class Collisions
                              const CTransform& transform, bool isStatic,
                              std::vector<ColliderProxy>& proxies,
                              Quadtree& tree);
-    Vec2 calculateDelta(Vec2 aPos, Vec2 aSize, Vec2 bPos, Vec2 bSize) const;
-    Vec2 calculateHorizontalMovement(const Vec2& aPos, const Vec2& aSize,
-                                     const Vec2& bPos, const Vec2& bSize,
+    Vec2 calculateDelta(const ShapeBounds& first,
+                        const ShapeBounds& second) const;
+    Vec2 calculateHorizontalMovement(const ShapeBounds& first,
+                                     const ShapeBounds& second,
                                      const Vec2& overlap,
                                      const Vec2& prevOverlap) const;
-    Vec2 calculateVerticalMovement(const Vec2& aPos, const Vec2& aSize,
-                                   const Vec2& bPos, const Vec2& bSize,
+    Vec2 calculateVerticalMovement(const ShapeBounds& first,
+                                   const ShapeBounds& second,
                                    const Vec2& overlap,
                                    const Vec2& prevOverlap) const;
     Vec2 collisionOverlap(const ColliderProxy& first,
