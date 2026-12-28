@@ -1,10 +1,8 @@
 #include "OpenGLSpriteBatch.hpp"
 
-#include <glad/glad.h>
+#include "OpenGLShader.hpp"
 
 #include <cstddef>
-#include <stdexcept>
-#include <string>
 
 namespace motor
 {
@@ -58,56 +56,6 @@ std::array<float, 16> makeWorldProjection(int width, int height,
         1.0f - ((view.originY - view.cameraY * view.scale) * 2.0f / safeHeight),
         0.0f,
         1.0f};
-}
-
-unsigned int compileShader(unsigned int type, const char* source)
-{
-    unsigned int shader = glCreateShader(type);
-    glShaderSource(shader, 1, &source, nullptr);
-    glCompileShader(shader);
-
-    int success = 0;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
-    if (success)
-    {
-        return shader;
-    }
-
-    char infoLog[512] = {};
-    glGetShaderInfoLog(shader, sizeof(infoLog), nullptr, infoLog);
-    glDeleteShader(shader);
-    throw std::runtime_error(std::string("OpenGL shader compile failed: ") +
-                             infoLog);
-}
-
-unsigned int createShaderProgram(const char* vertexSource,
-                                 const char* fragmentSource)
-{
-    unsigned int vertexShader = compileShader(GL_VERTEX_SHADER, vertexSource);
-    unsigned int fragmentShader =
-        compileShader(GL_FRAGMENT_SHADER, fragmentSource);
-
-    unsigned int program = glCreateProgram();
-    glAttachShader(program, vertexShader);
-    glAttachShader(program, fragmentShader);
-    glLinkProgram(program);
-    glValidateProgram(program);
-
-    glDeleteShader(vertexShader);
-    glDeleteShader(fragmentShader);
-
-    int success = 0;
-    glGetProgramiv(program, GL_LINK_STATUS, &success);
-    if (success)
-    {
-        return program;
-    }
-
-    char infoLog[512] = {};
-    glGetProgramInfoLog(program, sizeof(infoLog), nullptr, infoLog);
-    glDeleteProgram(program);
-    throw std::runtime_error(std::string("OpenGL shader link failed: ") +
-                             infoLog);
 }
 } // namespace
 
@@ -248,7 +196,7 @@ void OpenGLSpriteBatch::create()
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
-void OpenGLSpriteBatch::destroy()
+OpenGLSpriteBatch::~OpenGLSpriteBatch()
 {
     if (m_vertexBuffer != 0)
     {

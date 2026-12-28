@@ -1,6 +1,6 @@
 #include "OpenGLRenderBackend.hpp"
 
-#include <glad/glad.h>
+#include "OpenGLShader.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3_image/SDL_image.h>
@@ -14,20 +14,18 @@
 namespace motor
 {
 
-OpenGLRenderBackend::OpenGLRenderBackend(SDL_Window* window) : m_window(window)
+OpenGLRenderBackend::OpenGLRenderBackend(SDL_Window* window)
+    : m_window(window), m_context(SDL_GL_CreateContext(window), SDL_GL_DestroyContext)
 {
-    m_context = SDL_GL_CreateContext(m_window);
     if (!m_context)
     {
         throw std::runtime_error(std::string("SDL_GL_CreateContext failed: ") +
                                  SDL_GetError());
     }
 
-    if (!SDL_GL_MakeCurrent(m_window, m_context))
+    if (!SDL_GL_MakeCurrent(m_window, m_context.get()))
     {
         std::string error = SDL_GetError();
-        SDL_GL_DestroyContext(m_context);
-        m_context = nullptr;
         throw std::runtime_error("SDL_GL_MakeCurrent failed: " + error);
     }
 
@@ -37,8 +35,6 @@ OpenGLRenderBackend::OpenGLRenderBackend(SDL_Window* window) : m_window(window)
     };
     if (!gladLoadGLLoader(loadOpenGLFunction))
     {
-        SDL_GL_DestroyContext(m_context);
-        m_context = nullptr;
         throw std::runtime_error("Failed to initialize GLAD");
     }
 
@@ -52,14 +48,7 @@ OpenGLRenderBackend::OpenGLRenderBackend(SDL_Window* window) : m_window(window)
               << (version ? reinterpret_cast<const char*>(version) : "unknown")
               << std::endl;
 
-    if (!TTF_Init())
-    {
-        std::string error = SDL_GetError();
-        SDL_GL_DestroyContext(m_context);
-        m_context = nullptr;
-        throw std::runtime_error("TTF_Init failed: " + error);
-    }
-
+    m_fontSession.emplace();
     m_spriteBatch.create();
 
     const char* overlayVertexSource = R"(
@@ -95,21 +84,7 @@ OpenGLRenderBackend::OpenGLRenderBackend(SDL_Window* window) : m_window(window)
         }
     )";
 
-    unsigned int overlayVertexShader = glCreateShader(GL_VERTEX_SHADER);
-    glShaderSource(overlayVertexShader, 1, &overlayVertexSource, nullptr);
-    glCompileShader(overlayVertexShader);
-
-    unsigned int overlayFragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(overlayFragmentShader, 1, &overlayFragmentSource, nullptr);
-    glCompileShader(overlayFragmentShader);
-
-    m_overlayProgram = glCreateProgram();
-    glAttachShader(m_overlayProgram, overlayVertexShader);
-    glAttachShader(m_overlayProgram, overlayFragmentShader);
-    glLinkProgram(m_overlayProgram);
-
-    glDeleteShader(overlayVertexShader);
-    glDeleteShader(overlayFragmentShader);
+    m_overlayProgram = createShaderProgram(overlayVertexSource, overlayFragmentSource);
 
     glGenVertexArrays(1, &m_overlayVertexArray);
     glGenBuffers(1, &m_overlayVertexBuffer);
@@ -140,13 +115,7 @@ OpenGLRenderBackend::OpenGLRenderBackend(SDL_Window* window) : m_window(window)
 
 OpenGLRenderBackend::~OpenGLRenderBackend()
 {
-    if (!m_context)
-    {
-        return;
-    }
-
-    SDL_GL_MakeCurrent(m_window, m_context);
-    m_spriteBatch.destroy();
+    SDL_GL_MakeCurrent(m_window, m_context.get());
 
     if (m_overlayVertexBuffer != 0)
     {
@@ -178,16 +147,6 @@ OpenGLRenderBackend::~OpenGLRenderBackend()
         atlas.destroy();
     }
     m_fontAtlases.clear();
-
-    for (auto& [name, font] : m_fonts)
-    {
-        TTF_CloseFont(font);
-    }
-    m_fonts.clear();
-    TTF_Quit();
-
-    SDL_GL_DestroyContext(m_context);
-    m_context = nullptr;
 }
 
 void OpenGLRenderBackend::loadTexture(const std::string& name,
@@ -250,34 +209,20 @@ TextureSize OpenGLRenderBackend::textureSize(const TextureHandle& texture) const
 void OpenGLRenderBackend::loadFont(const std::string& name,
                                    const std::string& path, int size)
 {
-    TTF_Font* font = TTF_OpenFont(path.c_str(), size);
+    Font font(TTF_OpenFont(path.c_str(), size), TTF_CloseFont);
     if (!font)
     {
         throw std::runtime_error("Failed to load font " + name + " from " +
                                  path + ": " + SDL_GetError());
     }
 
-    OpenGLGlyphAtlas atlas;
-    try
-    {
-        atlas = OpenGLGlyphAtlas::build(font, name);
-    }
-    catch (...)
-    {
-        TTF_CloseFont(font);
-        throw;
-    }
-
-    if (auto it = m_fonts.find(name); it != m_fonts.end())
-    {
-        TTF_CloseFont(it->second);
-    }
+    auto atlas = OpenGLGlyphAtlas::build(font.get(), name);
     if (auto it = m_fontAtlases.find(name); it != m_fontAtlases.end())
     {
         it->second.destroy();
     }
 
-    m_fonts[name] = font;
+    m_fonts.insert_or_assign(name, std::move(font));
     m_fontAtlases[name] = std::move(atlas);
 }
 
@@ -556,7 +501,7 @@ TTF_Font* OpenGLRenderBackend::getFont(const std::string& name) const
 {
     try
     {
-        return m_fonts.at(name);
+        return m_fonts.at(name).get();
     }
     catch (const std::out_of_range&)
     {

@@ -54,7 +54,10 @@ class OpenGLSpriteBatch
 
 public:
     void create();
-    void destroy();
+    OpenGLSpriteBatch() = default;
+    ~OpenGLSpriteBatch();
+    OpenGLSpriteBatch(const OpenGLSpriteBatch&) = delete;
+    OpenGLSpriteBatch& operator=(const OpenGLSpriteBatch&) = delete;
     void setScreenSize(int width, int height);
     void setWorldView(const RenderView& view);
     void beginFrame();

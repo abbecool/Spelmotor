@@ -13,7 +13,7 @@ Engine::Engine(const EngineConfig& config)
                                                      : Window::Graphics::Default),
       m_framerate(config.framerate)
 {
-    auto* handle = static_cast<SDL_Window*>(m_window.m_handle);
+    auto* handle = m_window.m_handle.get();
     switch (config.driver)
     {
     case RenderDriver::SDLRenderer:

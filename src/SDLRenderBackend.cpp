@@ -8,6 +8,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace motor
 {
@@ -18,49 +19,26 @@ SDL_FRect toSDLRect(const RectF& rect)
 {
     return SDL_FRect{rect.x, rect.y, rect.w, rect.h};
 }
-} // namespace
 
-SDLRenderBackend::SDLRenderBackend(SDL_Window* window)
+auto createRenderer(SDL_Window* window)
 {
-    m_renderer = SDL_CreateRenderer(window, nullptr);
-    if (!m_renderer)
+    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer(
+        SDL_CreateRenderer(window, nullptr), SDL_DestroyRenderer);
+    if (!renderer)
     {
         throw std::runtime_error(std::string("Renderer creation failed: ") +
                                  SDL_GetError());
     }
 
-    if (!TTF_Init())
-    {
-        std::string error = SDL_GetError();
-        SDL_DestroyRenderer(m_renderer);
-        m_renderer = nullptr;
-        throw std::runtime_error("TTF_Init failed: " + error);
-    }
-
-    SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetDefaultTextureScaleMode(m_renderer, SDL_SCALEMODE_NEAREST);
+    return renderer;
 }
+} // namespace
 
-SDLRenderBackend::~SDLRenderBackend()
+SDLRenderBackend::SDLRenderBackend(SDL_Window* window)
+    : m_renderer(createRenderer(window))
 {
-    for (auto& [name, texture] : m_textures)
-    {
-        SDL_DestroyTexture(texture);
-    }
-    m_textures.clear();
-
-    for (auto& [name, font] : m_fonts)
-    {
-        TTF_CloseFont(font);
-    }
-    m_fonts.clear();
-
-    if (m_renderer)
-    {
-        SDL_DestroyRenderer(m_renderer);
-        m_renderer = nullptr;
-    }
-    TTF_Quit();
+    SDL_SetRenderDrawBlendMode(m_renderer.get(), SDL_BLENDMODE_BLEND);
+    SDL_SetDefaultTextureScaleMode(m_renderer.get(), SDL_SCALEMODE_NEAREST);
 }
 
 void SDLRenderBackend::loadTexture(const std::string& name,
@@ -73,7 +51,8 @@ void SDLRenderBackend::loadTexture(const std::string& name,
                                  path + ": " + SDL_GetError());
     }
 
-    SDL_Texture* texture = SDL_CreateTextureFromSurface(m_renderer, surface);
+    Texture texture(SDL_CreateTextureFromSurface(m_renderer.get(), surface),
+                    SDL_DestroyTexture);
     SDL_DestroySurface(surface);
     if (!texture)
     {
@@ -81,12 +60,8 @@ void SDLRenderBackend::loadTexture(const std::string& name,
                                  path + ": " + SDL_GetError());
     }
 
-    SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
-    if (auto it = m_textures.find(name); it != m_textures.end())
-    {
-        SDL_DestroyTexture(it->second);
-    }
-    m_textures[name] = texture;
+    SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_NEAREST);
+    m_textures.insert_or_assign(name, std::move(texture));
 }
 
 TextureSize SDLRenderBackend::textureSize(const TextureHandle& texture) const
@@ -104,32 +79,28 @@ TextureSize SDLRenderBackend::textureSize(const TextureHandle& texture) const
 void SDLRenderBackend::loadFont(const std::string& name,
                                 const std::string& path, int size)
 {
-    TTF_Font* font = TTF_OpenFont(path.c_str(), size);
+    Font font(TTF_OpenFont(path.c_str(), size), TTF_CloseFont);
     if (!font)
     {
         throw std::runtime_error("Failed to load font " + name + " from " +
                                  path + ": " + SDL_GetError());
     }
 
-    if (auto it = m_fonts.find(name); it != m_fonts.end())
-    {
-        TTF_CloseFont(it->second);
-    }
-    m_fonts[name] = font;
+    m_fonts.insert_or_assign(name, std::move(font));
 }
 
 void SDLRenderBackend::onWindowResized(int, int) {}
 
 void SDLRenderBackend::beginFrame(Color clearColor)
 {
-    SDL_SetRenderDrawColor(m_renderer, clearColor.r, clearColor.g, clearColor.b,
+    SDL_SetRenderDrawColor(m_renderer.get(), clearColor.r, clearColor.g, clearColor.b,
                            clearColor.a);
-    SDL_RenderClear(m_renderer);
+    SDL_RenderClear(m_renderer.get());
 }
 
 void SDLRenderBackend::endFrame()
 {
-    SDL_RenderPresent(m_renderer);
+    SDL_RenderPresent(m_renderer.get());
 }
 
 void SDLRenderBackend::setWorldView(const RenderView& view)
@@ -145,7 +116,7 @@ void SDLRenderBackend::drawSprite(const SpriteDrawCommand& command)
     SDL_SetTextureColorMod(texture, 255, 255, 255);
     SDL_SetTextureAlphaMod(texture, 255);
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-    SDL_RenderTextureRotated(m_renderer, texture, &src, &dst, command.angle,
+    SDL_RenderTextureRotated(m_renderer.get(), texture, &src, &dst, command.angle,
                              nullptr, SDL_FLIP_NONE);
 
     if (command.whiteTint <= 0.0f)
@@ -156,7 +127,7 @@ void SDLRenderBackend::drawSprite(const SpriteDrawCommand& command)
     const float clampedTint = std::min(std::max(command.whiteTint, 0.0f), 1.0f);
     SDL_SetTextureAlphaMod(texture, static_cast<Uint8>(255.0f * clampedTint));
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_ADD);
-    SDL_RenderTextureRotated(m_renderer, texture, &src, &dst, command.angle,
+    SDL_RenderTextureRotated(m_renderer.get(), texture, &src, &dst, command.angle,
                              nullptr, SDL_FLIP_NONE);
 }
 
@@ -170,8 +141,8 @@ void SDLRenderBackend::drawWorldSprite(const WorldSpriteDrawCommand& command)
 void SDLRenderBackend::drawRect(const RectF& rect, Color color)
 {
     SDL_FRect sdlRect = toSDLRect(rect);
-    SDL_SetRenderDrawColor(m_renderer, color.r, color.g, color.b, color.a);
-    SDL_RenderRect(m_renderer, &sdlRect);
+    SDL_SetRenderDrawColor(m_renderer.get(), color.r, color.g, color.b, color.a);
+    SDL_RenderRect(m_renderer.get(), &sdlRect);
 }
 
 void SDLRenderBackend::drawWorldRect(const RectF& rect, Color color)
@@ -186,15 +157,15 @@ void SDLRenderBackend::drawWorldRect(const RectF& rect, Color color)
 
 void SDLRenderBackend::fillRect(const RectF& rect, Color color)
 {
-    SDL_SetRenderDrawColor(m_renderer, color.r, color.g, color.b, color.a);
+    SDL_SetRenderDrawColor(m_renderer.get(), color.r, color.g, color.b, color.a);
     if (rect.w <= 0.0f || rect.h <= 0.0f)
     {
-        SDL_RenderFillRect(m_renderer, nullptr);
+        SDL_RenderFillRect(m_renderer.get(), nullptr);
         return;
     }
 
     SDL_FRect sdlRect = toSDLRect(rect);
-    SDL_RenderFillRect(m_renderer, &sdlRect);
+    SDL_RenderFillRect(m_renderer.get(), &sdlRect);
 }
 
 void SDLRenderBackend::fillWorldRect(const RectF& rect, Color color)
@@ -219,7 +190,8 @@ void SDLRenderBackend::drawText(const TextDrawCommand& command)
         return;
     }
 
-    SDL_Texture* texture = SDL_CreateTextureFromSurface(m_renderer, surface);
+    Texture texture(SDL_CreateTextureFromSurface(m_renderer.get(), surface),
+                    SDL_DestroyTexture);
     SDL_DestroySurface(surface);
     if (!texture)
     {
@@ -228,9 +200,8 @@ void SDLRenderBackend::drawText(const TextDrawCommand& command)
     }
 
     SDL_FRect dst = toSDLRect(command.dst);
-    SDL_RenderTextureRotated(m_renderer, texture, nullptr, &dst, 0.0, nullptr,
-                             SDL_FLIP_NONE);
-    SDL_DestroyTexture(texture);
+    SDL_RenderTextureRotated(m_renderer.get(), texture.get(), nullptr, &dst,
+                             0.0, nullptr, SDL_FLIP_NONE);
 }
 
 void SDLRenderBackend::drawWorldText(const WorldTextDrawCommand& command)
@@ -244,7 +215,7 @@ SDL_Texture* SDLRenderBackend::getTexture(const TextureHandle& texture) const
 {
     try
     {
-        return m_textures.at(texture.name);
+        return m_textures.at(texture.name).get();
     }
     catch (const std::out_of_range&)
     {
@@ -256,7 +227,7 @@ TTF_Font* SDLRenderBackend::getFont(const std::string& name) const
 {
     try
     {
-        return m_fonts.at(name);
+        return m_fonts.at(name).get();
     }
     catch (const std::out_of_range&)
     {

@@ -1,7 +1,10 @@
 #pragma once
 
 #include <motor/InputCode.hpp>
+#include <memory>
 #include <optional>
+
+struct SDL_Window;
 
 namespace motor
 {
@@ -22,7 +25,13 @@ struct InputEvent
 class Window
 {
     friend class Engine;
-    void* m_handle;
+    struct VideoSession
+    {
+        VideoSession();
+        ~VideoSession();
+    };
+    VideoSession m_video;
+    std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> m_handle;
 
 public:
     enum class Graphics { Default, OpenGL };

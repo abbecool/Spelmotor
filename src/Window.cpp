@@ -56,12 +56,22 @@ std::optional<InputCode> inputCodeFromKey(SDL_Keycode key)
 }
 } // namespace
 
-Window::Window(const char* title, int width, int height, Graphics graphics)
+Window::VideoSession::VideoSession()
 {
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
         throw std::runtime_error(std::string("SDL_Init failed: ") + SDL_GetError());
     }
+}
+
+Window::VideoSession::~VideoSession()
+{
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+Window::Window(const char* title, int width, int height, Graphics graphics)
+    : m_handle(nullptr, SDL_DestroyWindow)
+{
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE;
     if (graphics == Graphics::OpenGL)
     {
@@ -70,20 +80,14 @@ Window::Window(const char* title, int width, int height, Graphics graphics)
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
         flags |= SDL_WINDOW_OPENGL;
     }
-    m_handle = SDL_CreateWindow(title, width, height, flags);
+    m_handle.reset(SDL_CreateWindow(title, width, height, flags));
     if (!m_handle)
     {
-        std::string error = SDL_GetError();
-        SDL_QuitSubSystem(SDL_INIT_VIDEO);
-        throw std::runtime_error("Window creation failed: " + error);
+        throw std::runtime_error(std::string("Window creation failed: ") + SDL_GetError());
     }
 }
 
-Window::~Window()
-{
-    SDL_DestroyWindow(static_cast<SDL_Window*>(m_handle));
-    SDL_QuitSubSystem(SDL_INIT_VIDEO);
-}
+Window::~Window() = default;
 
 DisplaySize Window::currentDisplaySize(int fallbackWidth, int fallbackHeight) const
 {
@@ -98,29 +102,29 @@ void Window::setIcon(const char* path)
 {
     if (SDL_Surface* icon = IMG_Load(path))
     {
-        SDL_SetWindowIcon(static_cast<SDL_Window*>(m_handle), icon);
+        SDL_SetWindowIcon(m_handle.get(), icon);
         SDL_DestroySurface(icon);
     }
 }
 
 void Window::setPosition(int x, int y)
 {
-    SDL_SetWindowPosition(static_cast<SDL_Window*>(m_handle), x, y);
+    SDL_SetWindowPosition(m_handle.get(), x, y);
 }
 
 void Window::setWindowSize(int width, int height)
 {
-    SDL_SetWindowSize(static_cast<SDL_Window*>(m_handle), width, height);
+    SDL_SetWindowSize(m_handle.get(), width, height);
 }
 
 void Window::setFullscreen(bool enabled)
 {
-    SDL_SetWindowFullscreen(static_cast<SDL_Window*>(m_handle), enabled);
+    SDL_SetWindowFullscreen(m_handle.get(), enabled);
 }
 
 bool Window::isFullscreen() const
 {
-    return (SDL_GetWindowFlags(static_cast<SDL_Window*>(m_handle)) & SDL_WINDOW_FULLSCREEN) != 0;
+    return (SDL_GetWindowFlags(m_handle.get()) & SDL_WINDOW_FULLSCREEN) != 0;
 }
 
 std::optional<InputEvent> Window::pollEvent()

@@ -1,31 +1,28 @@
 #pragma once
 
 #include "motor/RenderBackend.hpp"
+#include "FontSession.hpp"
 
 #include <map>
 #include <string>
-
-struct SDL_Texture;
-struct SDL_Window;
-struct SDL_Renderer;
-struct TTF_Font;
 
 namespace motor
 {
 
 class SDLRenderBackend : public RenderBackend
 {
-    SDL_Renderer* m_renderer = nullptr;
+    using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> m_renderer;
+    FontSession m_fontSession;
     RenderView m_worldView;
-    std::map<std::string, SDL_Texture*> m_textures;
-    std::map<std::string, TTF_Font*> m_fonts;
+    std::map<std::string, Texture> m_textures;
+    std::map<std::string, Font> m_fonts;
 
     SDL_Texture* getTexture(const TextureHandle& texture) const;
     TTF_Font* getFont(const std::string& name) const;
 
 public:
     explicit SDLRenderBackend(SDL_Window* window);
-    ~SDLRenderBackend() override;
 
     void loadTexture(const std::string& name, const std::string& path) override;
     TextureSize textureSize(const TextureHandle& texture) const override;

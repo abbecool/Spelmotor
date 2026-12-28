@@ -3,14 +3,11 @@
 #include "motor/RenderBackend.hpp"
 #include "OpenGLGlyphAtlas.hpp"
 #include "OpenGLSpriteBatch.hpp"
+#include "FontSession.hpp"
 
 #include <map>
+#include <optional>
 #include <string>
-
-struct SDL_GLContextState;
-using SDL_GLContext = SDL_GLContextState*;
-struct SDL_Window;
-struct TTF_Font;
 
 namespace motor
 {
@@ -23,8 +20,10 @@ class OpenGLRenderBackend : public RenderBackend
         TextureSize size;
     };
 
-    SDL_Window* m_window = nullptr;
-    SDL_GLContext m_context = nullptr;
+    SDL_Window* m_window; // Borrowed from Engine, outlives the context.
+    // Reverse destruction releases GL objects before fonts and the context.
+    std::unique_ptr<SDL_GLContextState, decltype(&SDL_GL_DestroyContext)> m_context;
+    std::optional<FontSession> m_fontSession;
     int m_width = 1;
     int m_height = 1;
     RenderView m_worldView;
@@ -39,7 +38,7 @@ class OpenGLRenderBackend : public RenderBackend
     int m_overlayEdgeAlphaUniform = -1;
     int m_overlayPulseUniform = -1;
     std::map<std::string, OpenGLTexture> m_textures;
-    std::map<std::string, TTF_Font*> m_fonts;
+    std::map<std::string, Font> m_fonts;
     std::map<std::string, OpenGLGlyphAtlas> m_fontAtlases;
 
     const OpenGLTexture& getTexture(const TextureHandle& texture) const;
