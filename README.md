@@ -10,8 +10,21 @@ Use CMake 3.15 or newer and a C++20 compiler. The windowed example and the
 window and renderer parts of motor require SDL3 3.4.0 or newer, plus
 SDL3_image and SDL3_ttf CMake packages. Audio builds require SDL3 and
 SDL3_mixer. The standalone example is enabled by default and requires both
-window and audio builds. On Windows, this repository uses the MSYS2 UCRT64
-packages listed in the top-level README.
+window and audio builds.
+
+On Windows, use MSYS2 UCRT64. In its UCRT64 terminal, update MSYS2 and install
+the compiler, CMake, Ninja, debugger, and SDL3 packages:
+
+```sh
+pacman -Syu
+pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-gdb
+pacman -S mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-sdl3-image mingw-w64-ucrt-x86_64-sdl3-mixer mingw-w64-ucrt-x86_64-sdl3-ttf
+```
+
+If MSYS2 asks you to close the terminal after updating, reopen UCRT64 and run
+`pacman -Syu` again before installing packages. These SDL packages provide the
+SDL3, SDL3_image, SDL3_mixer, and SDL3_ttf CMake packages used by the window,
+renderer, and audio builds.
 
 ## Build motor by itself
 
