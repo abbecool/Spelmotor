@@ -5,12 +5,17 @@
 
 #include <algorithm>
 #include <bitset>
+#include <cstddef>
+#include <cstdint>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace motor
 {
-constexpr uint8_t MAX_LAYERS = 16;
+constexpr std::uint8_t MAX_LAYERS = 16;
 
 using CollisionMask = std::bitset<MAX_LAYERS>;
 constexpr CollisionMask EMPTY_MASK = 0;            // 000000000, No bits set
@@ -162,9 +167,9 @@ struct CSprite
 
 struct CAnimation
 {
-    size_t frameCount = 1;
-    size_t currentFrame = 0;
-    size_t frameDuration = 1;
+    std::size_t frameCount = 1;
+    std::size_t currentFrame = 0;
+    std::size_t frameDuration = 1;
     Vec2 frameSize = {1, 1};
     Vec2 sourceOrigin = {0, 0};
     int cols = 1;
@@ -174,8 +179,8 @@ struct CAnimation
 
     CAnimation() {}
     explicit CAnimation(const SpriteDefinition& sprite, bool r = true)
-        : frameCount(std::max<size_t>(1, sprite.frameCount())),
-          frameDuration(std::max<size_t>(1, sprite.frameDuration())),
+        : frameCount(std::max<std::size_t>(1, sprite.frameCount())),
+          frameDuration(std::max<std::size_t>(1, sprite.frameDuration())),
           frameSize(sprite.frameSize()),
           sourceOrigin(Vec2{sprite.sourceRegion().x, sprite.sourceRegion().y}),
           cols(std::max(1, sprite.cols())), repeat(r)
@@ -189,7 +194,7 @@ struct CAnimation
 
     RectF sourceRect() const
     {
-        const size_t frame = (currentFrame / frameDuration) % frameCount;
+        const std::size_t frame = (currentFrame / frameDuration) % frameCount;
         int step = static_cast<int>(cols / static_cast<int>(frameCount));
         step = std::max(1, step);
         const int col =
