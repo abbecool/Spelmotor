@@ -88,8 +88,8 @@ public:
     explicit Collisions(ECS<Vec2>& world) : m_world(world) {}
     void setWorldBounds(Vec2 center, Vec2 size);
     void rebuildStaticQuadtree();
-    // Respond immediately after each trigger or resolved solid. Later
-    // resolutions see ECS changes, while shape bounds stay fixed for the step.
+    // Report contacts synchronously without resolving solids. The Game can call
+    // resolveBodyCollision here. Shape bounds stay fixed for the step.
     void step(const ContactHandler& respond);
     void forEachLeafBounds(const std::function<void(Vec2, Vec2)>& visit) const;
 };

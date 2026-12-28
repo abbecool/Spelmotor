@@ -339,7 +339,6 @@ void Collisions::processQuadtreeLeaf(
             }
 
             const Vec2 overlap = collisionOverlap(proxyA, proxyB);
-            resolveBodyCollision(m_world, proxyA.entity, proxyB.entity, overlap);
             respond({proxyA.entity, proxyB.entity, proxyA.layer, proxyB.layer,
                      overlap, false});
         }
