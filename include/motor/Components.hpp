@@ -1,5 +1,7 @@
 #pragma once
 
+#include "motor/RenderTypes.hpp"
+#include "motor/Vec2.hpp"
 #include "motor/Hierarchy.hpp"
 #include "motor/SpriteDefinition.hpp"
 
