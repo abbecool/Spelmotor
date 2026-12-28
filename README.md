@@ -103,3 +103,26 @@ then call `engine.beginFrame()`, use `motor::renderEcsPresentation()` and call
 use those facilities. Tests and the example are enabled by default only when
 `motor/` itself is the CMake source directory; a Game adding motor as a
 subdirectory builds neither unless it opts in.
+
+## Upgrading 2D contact handlers
+
+`motor::Collisions::step` now reports contacts synchronously without resolving
+them. An observer can leave both position and velocity unchanged. To keep the
+previous response, use the same ECS world that you passed to `collisions`
+and resolve each solid immediately before your Game handles it.
+
+```cpp
+collisions.step([&](const motor::Contact& contact)
+{
+    if (!contact.trigger)
+    {
+        motor::resolveBodyCollision(world, contact.first, contact.second,
+                                    contact.overlap);
+    }
+    handleContact(contact);
+});
+```
+
+Here `handleContact` is your Game's existing callback. Handle triggers in
+the same callback without resolving them. A trigger can add a physics body
+that affects a later solid in the same step.
