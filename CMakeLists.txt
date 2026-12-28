@@ -68,6 +68,7 @@ if(MOTOR_BUILD_TESTS)
 
     add_executable(motor_audio_tests tests/audio/test_audio.cpp src/Audio.cpp)
     target_include_directories(motor_audio_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/audio/fakes)
     target_compile_features(motor_audio_tests PRIVATE cxx_std_20)
     add_test(NAME motor_audio_tests COMMAND motor_audio_tests)

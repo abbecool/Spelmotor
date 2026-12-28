@@ -34,6 +34,7 @@ int mixerQuitCalls = 0;
 int audioSubsystemQuitCalls = 0;
 int nextPropertiesId = 0;
 bool failTrackAudio = false;
+bool failTrackCreation = false;
 MIX_Audio* lastPlayedAudio = nullptr;
 std::map<int, int> audioDestructions;
 std::map<int, int> trackDestructions;
@@ -123,6 +124,10 @@ void MIX_DestroyAudio(MIX_Audio* audio)
 
 MIX_Track* MIX_CreateTrack(MIX_Mixer*)
 {
+    if (failTrackCreation)
+    {
+        return nullptr;
+    }
     auto* track = new MIX_Track{nullptr, ++nextTrackId};
     liveTracks.push_back(track);
     return track;
@@ -194,6 +199,18 @@ int main()
             require(lastPlayedAudio->id == replacementSound,
                     "successful sound replacement did not install the new sound");
 
+            bool missingSoundThrew = false;
+            try
+            {
+                audio.playAudio("missing-name");
+            }
+            catch (const std::out_of_range&)
+            {
+                missingSoundThrew = true;
+            }
+            require(missingSoundThrew,
+                    "missing sound did not preserve its out_of_range behavior");
+
             audio.loadMusic("theme", "theme-one");
             originalMusic = nextAudioId;
             audio.playMusic("theme");
@@ -221,6 +238,24 @@ int main()
             audio.playMusic("theme");
             require(lastPlayedAudio->id == replacementMusic,
                     "successful music replacement did not install the new music");
+
+            audio.loadMusic("effect", "music-sharing-sound-name");
+            const int sameNameMusic = nextAudioId;
+            audio.playAudio("effect");
+            require(lastPlayedAudio->id == replacementSound,
+                    "music and sound names were not kept in separate namespaces");
+            audio.playMusic("effect");
+            require(lastPlayedAudio->id == sameNameMusic,
+                    "music did not load under a name already used by a sound");
+
+            audio.loadMusic("track-failure", "track-failure-music");
+            const int trackFailureMusic = nextAudioId;
+            failTrackCreation = true;
+            audio.playMusic("track-failure");
+            failTrackCreation = false;
+            audio.playMusic("track-failure");
+            require(lastPlayedAudio->id == trackFailureMusic,
+                    "music could not play after track creation recovered");
         }
 
         for (int id = 1; id <= nextAudioId; ++id)
@@ -228,8 +263,11 @@ int main()
             require(audioDestructions[id] == 1,
                     "audio resource was not released exactly once at shutdown");
         }
-        require(trackDestructions[3] == 1,
-                "active track was not released exactly once at shutdown");
+        for (int id = 1; id <= nextTrackId; ++id)
+        {
+            require(trackDestructions[id] == 1,
+                    "track resource was not released exactly once at shutdown");
+        }
         require(liveTracks.empty(), "a music track remained alive after shutdown");
         require(!destroyedAudioWhileReferenced,
                 "music audio was destroyed while a live track still referenced it");
