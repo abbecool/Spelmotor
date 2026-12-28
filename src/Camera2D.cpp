@@ -1,5 +1,6 @@
 #include <motor/Camera2D.hpp>
 
+#include <cmath>
 #include <cstdlib>
 
 namespace motor
@@ -16,7 +17,9 @@ void Camera2D::startPan(Vec2 target, float unitsPerSecond, int holdMs)
     m_pan.reset();
     if (unitsPerSecond > 0 && holdMs > 0)
     {
-        m_pan = Pan{m_base, target, m_base, unitsPerSecond / 60.0f, holdMs};
+        const double distance = std::hypot(double(target.x) - m_base.x,
+                                           double(target.y) - m_base.y);
+        m_pan = Pan{m_base, target, m_base, distance, unitsPerSecond / 60.0, holdMs};
     }
 }
 
@@ -42,16 +45,24 @@ void Camera2D::tick()
     }
     auto& pan = *m_pan;
     const bool returning = pan.holdMs <= 0;
-    if (!returning && pan.current == pan.target)
+    if (!returning && pan.traveled >= pan.distance)
     {
         pan.holdMs -= 16;
+        if (pan.holdMs <= 0)
+        {
+            pan.traveled = 0;
+        }
         return;
     }
-    const Vec2 destination = returning ? pan.start : pan.target;
-    const Vec2 delta = destination - pan.current;
-    if (delta.length() > pan.step)
+    // A single step can be smaller than the spacing between float positions.
+    pan.traveled += pan.step;
+    if (pan.traveled < pan.distance)
     {
-        pan.current += delta.norm(pan.step);
+        const Vec2 from = returning ? pan.target : pan.start;
+        const Vec2 to = returning ? pan.start : pan.target;
+        const double t = pan.traveled / pan.distance;
+        pan.current = {static_cast<float>(std::lerp(double(from.x), double(to.x), t)),
+                       static_cast<float>(std::lerp(double(from.y), double(to.y), t))};
     }
     else if (returning)
     {
@@ -59,7 +70,7 @@ void Camera2D::tick()
     }
     else
     {
-        pan.current = destination;
+        pan.current = pan.target;
     }
 }
 }

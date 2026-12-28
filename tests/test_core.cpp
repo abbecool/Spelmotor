@@ -3,6 +3,7 @@
 #include <motor/Vec2.hpp>
 
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 
@@ -31,12 +32,21 @@ void testShake()
 {
     motor::Camera2D camera;
     camera.setPosition({30, 40});
-    camera.startShake(2, 32);
-    camera.tick();
-    const auto view = camera.view(1, {640, 360});
-    require(view.cameraX == camera.position().x && view.cameraY == camera.position().y &&
-                std::abs(view.cameraX - 30) <= 2 && std::abs(view.cameraY - 40) <= 2,
-            "projection must use the shaken position within the requested bounds");
+    std::srand(42);
+    camera.startShake(2, 144);
+    bool moved = false;
+    for (int i = 0; i < 8; ++i)
+    {
+        camera.tick();
+        const auto view = camera.view(1, {640, 360});
+        require(view.cameraX == camera.position().x &&
+                    view.cameraY == camera.position().y &&
+                    std::abs(view.cameraX - 30) <= 2 &&
+                    std::abs(view.cameraY - 40) <= 2,
+                "projection must use a bounded shake offset");
+        moved = moved || view.cameraX != 30 || view.cameraY != 40;
+    }
+    require(moved, "shake never moved the projected view");
     camera.move({5, 0});
     camera.tick();
     require(camera.position() == motor::Vec2{35, 40}, "shake left a residual offset");
@@ -58,6 +68,29 @@ void testPan()
     camera.tick();
     require(!camera.panning() && camera.position() == motor::Vec2{10, 20},
             "pan did not return to its start");
+}
+
+void testSubpixelPan()
+{
+    motor::Camera2D camera;
+    const motor::Vec2 start{4096, 0};
+    const motor::Vec2 target{4096.001f, 0};
+    camera.setPosition(start);
+    camera.startPan(target, 0.01f, 16);
+    // Each step is smaller than half a float spacing at this position.
+    for (int i = 0; i < 6; ++i)
+    {
+        camera.tick();
+    }
+    require(camera.position() == target, "slow pan stalled before its target");
+    for (int i = 0; i < 6; ++i)
+    {
+        camera.tick();
+    }
+    require(camera.panning(), "rounded position ended the return early");
+    camera.tick();
+    require(!camera.panning() && camera.position() == start,
+            "slow pan did not complete exactly");
 }
 
 void testVec2()
@@ -84,6 +117,7 @@ int main()
         testCameraView();
         testShake();
         testPan();
+        testSubpixelPan();
         testVec2();
         testRandomArray();
     }

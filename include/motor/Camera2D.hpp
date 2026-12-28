@@ -39,8 +39,10 @@ private:
         Vec2 start;
         Vec2 target;
         Vec2 current;
-        float step;
+        double distance;
+        double step;
         int holdMs;
+        double traveled = 0;
     };
     std::optional<Pan> m_pan;
     Vec2 m_base;
