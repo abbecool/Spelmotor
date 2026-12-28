@@ -11,6 +11,7 @@ option(MOTOR_BUILD_TESTS "Build motor's standalone tests" ${MOTOR_STANDALONE})
 option(MOTOR_BUILD_EXAMPLE "Build the motor minimal Game example" ${MOTOR_STANDALONE})
 
 add_library(motor STATIC
+    src/Camera2D.cpp
     src/Collisions.cpp
     src/Physics.cpp
     src/Quadtree.cpp
