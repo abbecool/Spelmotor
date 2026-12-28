@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -110,7 +111,12 @@ public:
 
     int countLeafs(int count);
     std::vector<size_t> getObjects() const;
-    std::vector<std::shared_ptr<Quadtree>> createQuadtreeVector();
+
+    // Visits leaves synchronously in NW, NE, SW, SE order. Each leaf is
+    // borrowed only for its callback. Do not mutate or rebuild the tree
+    // during traversal or retain references to leaves afterwards.
+    void forEachLeaf(const std::function<void(const Quadtree&)>& visit) const;
+
     void printTree(const std::string& prefix, const std::string& branch);
     bool Divided() const
     {

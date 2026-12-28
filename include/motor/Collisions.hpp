@@ -90,6 +90,7 @@ public:
     void rebuildStaticQuadtree();
     // Report contacts synchronously without resolving solids. The Game can call
     // resolveBodyCollision here. Shape bounds stay fixed for the step.
+    // Neither callback below may rebuild the tree or re-enter step.
     void step(const ContactHandler& respond);
     void forEachLeafBounds(const std::function<void(Vec2, Vec2)>& visit) const;
 };

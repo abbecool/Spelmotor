@@ -61,10 +61,10 @@ void Collisions::forEachLeafBounds(const std::function<void(Vec2, Vec2)>& visit)
 {
     if (m_quadRoot)
     {
-        for (const auto& leaf : m_quadRoot->createQuadtreeVector())
+        m_quadRoot->forEachLeaf([&visit](const Quadtree& leaf)
         {
-            visit(leaf->getPos(), leaf->getSize());
-        }
+            visit(leaf.getPos(), leaf.getSize());
+        });
     }
 }
 
@@ -396,11 +396,9 @@ void Collisions::step(const ContactHandler& respond)
         return;
     }
 
-    auto quadVector = m_quadRoot->createQuadtreeVector();
-
-    for (const auto& quadleaf : quadVector)
+    m_quadRoot->forEachLeaf([this, &respond](const Quadtree& leaf)
     {
-        processQuadtreeLeaf(quadleaf->getObjects(), respond);
-    }
+        processQuadtreeLeaf(leaf.getObjects(), respond);
+    });
 }
 } // namespace motor

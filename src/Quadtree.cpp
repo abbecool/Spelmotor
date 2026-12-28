@@ -116,31 +116,18 @@ std::vector<size_t> Quadtree::getObjects() const
     return objects;
 }
 
-std::vector<std::shared_ptr<Quadtree>> Quadtree::createQuadtreeVector()
+void Quadtree::forEachLeaf(
+    const std::function<void(const Quadtree&)>& visit) const
 {
-    std::vector<std::shared_ptr<Quadtree>> quadtreeVector;
-    if (m_divided)
+    if (!m_divided)
     {
-        auto nwVector = m_northWest->createQuadtreeVector();
-        auto neVector = m_northEast->createQuadtreeVector();
-        auto swVector = m_southWest->createQuadtreeVector();
-        auto seVector = m_southEast->createQuadtreeVector();
-
-        quadtreeVector.insert(quadtreeVector.end(), nwVector.begin(),
-                              nwVector.end());
-        quadtreeVector.insert(quadtreeVector.end(), neVector.begin(),
-                              neVector.end());
-        quadtreeVector.insert(quadtreeVector.end(), swVector.begin(),
-                              swVector.end());
-        quadtreeVector.insert(quadtreeVector.end(), seVector.begin(),
-                              seVector.end());
-    }
-    else
-    {
-        quadtreeVector.push_back(
-            std::shared_ptr<Quadtree>(this, [](Quadtree*) {}));
+        visit(*this);
+        return;
     }
 
-    return quadtreeVector;
+    m_northWest->forEachLeaf(visit);
+    m_northEast->forEachLeaf(visit);
+    m_southWest->forEachLeaf(visit);
+    m_southEast->forEachLeaf(visit);
 }
 } // namespace motor
