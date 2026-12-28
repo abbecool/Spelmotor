@@ -514,8 +514,10 @@ public:
 
     template<typename T> void queueRemoveComponent(EntityID entity)
     {
-        auto& pool = getComponentPool<T>();
-        pool.queueRemoveEntity(entity);
+        if (auto* pool = findComponentPool<T>())
+        {
+            pool->queueRemoveEntity(entity);
+        }
     }
 
     void update()
@@ -552,13 +554,16 @@ public:
     // Remove a component from an entityId
     template<typename T> void removeComponent(EntityID entityId)
     {
-        getComponentPool<T>().removeComponent(entityId);
+        if (auto* pool = findComponentPool<T>())
+        {
+            pool->removeComponent(entityId);
+        }
     }
 
     // Check if an entity has a component
     template<typename T> bool hasComponent(EntityID entityId)
     {
-        return getOrCreateComponentPool<T>().hasComponent(entityId);
+        return std::as_const(*this).template hasComponent<T>(entityId);
     }
 
     template<typename T> bool hasComponent(EntityID entityId) const
@@ -570,7 +575,12 @@ public:
     // Get a component from an entity
     template<typename T> T& getComponent(EntityID entityId)
     {
-        return getComponentPool<T>().getComponent(entityId);
+        auto* pool = findComponentPool<T>();
+        if (pool == nullptr)
+        {
+            throw std::out_of_range("Component not found.");
+        }
+        return pool->getComponent(entityId);
     }
 
     template<typename T> const T& getComponent(EntityID entityId) const
@@ -599,17 +609,7 @@ public:
 
     template<typename T> ComponentPool<T>& getComponentPool()
     {
-        std::type_index typeIdx(typeid(T));
-        auto it = m_componentPools.find(typeIdx);
-        if (it != m_componentPools.end())
-        {
-            return *reinterpret_cast<ComponentPool<T>*>(it->second.get());
-        }
-        else
-        {
-            static ComponentPool<T> emptyPool;
-            return emptyPool;
-        }
+        return getOrCreateComponentPool<T>();
     }
 
     template<typename T> ComponentPool<T>& getOrCreateComponentPool()

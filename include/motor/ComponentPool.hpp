@@ -140,7 +140,10 @@ public:
 
     void queueRemoveEntity(EntityID id)
     {
-        entitiesToRemove.push_back(id);
+        if (hasComponent(id))
+        {
+            entitiesToRemove.push_back(id);
+        }
     }
 
     void removeComponent(EntityID id) override
