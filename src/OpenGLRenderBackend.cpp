@@ -115,7 +115,14 @@ OpenGLRenderBackend::OpenGLRenderBackend(SDL_Window* window)
 
 OpenGLRenderBackend::~OpenGLRenderBackend()
 {
-    SDL_GL_MakeCurrent(m_window, m_context.get());
+    if (SDL_GL_GetCurrentContext() != m_context.get() &&
+        !SDL_GL_MakeCurrent(m_window, m_context.get()))
+    {
+        // Leave GL resources to context destruction. Their names may refer
+        // to unrelated objects in the current context.
+        m_spriteBatch.abandonResources();
+        return;
+    }
 
     if (m_overlayVertexBuffer != 0)
     {

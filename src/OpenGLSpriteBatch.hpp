@@ -54,6 +54,7 @@ class OpenGLSpriteBatch
 
 public:
     void create();
+    void abandonResources() noexcept;
     OpenGLSpriteBatch() = default;
     ~OpenGLSpriteBatch();
     OpenGLSpriteBatch(const OpenGLSpriteBatch&) = delete;

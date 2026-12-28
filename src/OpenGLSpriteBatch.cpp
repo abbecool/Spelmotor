@@ -196,6 +196,16 @@ void OpenGLSpriteBatch::create()
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
+void OpenGLSpriteBatch::abandonResources() noexcept
+{
+    m_vertexBuffer = 0;
+    m_indexBuffer = 0;
+    m_instanceBuffer = 0;
+    m_whiteTexture = 0;
+    m_vertexArray = 0;
+    m_program = 0;
+}
+
 OpenGLSpriteBatch::~OpenGLSpriteBatch()
 {
     if (m_vertexBuffer != 0)
