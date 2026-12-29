@@ -183,6 +183,23 @@ void testMat4()
 
 void testPrimitiveGeometry()
 {
+    const auto requireTrianglesAreValid = [](const motor::Geometry3D& geometry,
+                                            const char* indexMessage,
+                                            const char* areaMessage) {
+        for (std::size_t triangle = 0; triangle < geometry.indices.size(); triangle += 3)
+        {
+            const auto i0 = geometry.indices[triangle];
+            const auto i1 = geometry.indices[triangle + 1];
+            const auto i2 = geometry.indices[triangle + 2];
+            require(i0 < geometry.vertices.size() && i1 < geometry.vertices.size() &&
+                        i2 < geometry.vertices.size(),
+                    indexMessage);
+            const auto& a = geometry.vertices[i0].position;
+            const auto& b = geometry.vertices[i1].position;
+            const auto& c = geometry.vertices[i2].position;
+            require((b - a).cross(c - a).length() > 0.0f, areaMessage);
+        }
+    };
     const auto sameColor = [](motor::Color lhs, motor::Color rhs) {
         return lhs.r == rhs.r && lhs.g == rhs.g && lhs.b == rhs.b && lhs.a == rhs.a;
     };
@@ -210,20 +227,8 @@ void testPrimitiveGeometry()
     {
         require(reached, "unit box must span one meter on every axis");
     }
-    for (std::size_t triangle = 0; triangle < box.indices.size(); triangle += 3)
-    {
-        const auto i0 = box.indices[triangle];
-        const auto i1 = box.indices[triangle + 1];
-        const auto i2 = box.indices[triangle + 2];
-        require(i0 < box.vertices.size() && i1 < box.vertices.size() &&
-                    i2 < box.vertices.size(),
-                "box triangle index must address a vertex");
-        const auto& a = box.vertices[i0].position;
-        const auto& b = box.vertices[i1].position;
-        const auto& c = box.vertices[i2].position;
-        require((b - a).cross(c - a).length() > 0.0f,
-                "box triangles must have nonzero area");
-    }
+    requireTrianglesAreValid(box, "box triangle index must address a vertex",
+                             "box triangles must have nonzero area");
     for (std::size_t face = 0; face < 6; ++face)
     {
         const auto color = box.vertices[face * 4].color;
@@ -246,26 +251,24 @@ void testPrimitiveGeometry()
     const motor::Geometry3D plane = motor::makePlaneGeometry();
     require(plane.vertices.size() == 4 && plane.indices.size() == 6,
             "unit plane must contain two triangles");
+    bool reachesPlaneExtents[4]{};
     for (const auto& vertex : plane.vertices)
     {
         require(vertex.position.x >= -0.5f && vertex.position.x <= 0.5f &&
                     vertex.position.z >= -0.5f && vertex.position.z <= 0.5f &&
                     vertex.position.y == 0.0f,
                 "unit plane must span one meter on XZ at Y zero");
+        reachesPlaneExtents[0] = reachesPlaneExtents[0] || vertex.position.x == -0.5f;
+        reachesPlaneExtents[1] = reachesPlaneExtents[1] || vertex.position.x == 0.5f;
+        reachesPlaneExtents[2] = reachesPlaneExtents[2] || vertex.position.z == -0.5f;
+        reachesPlaneExtents[3] = reachesPlaneExtents[3] || vertex.position.z == 0.5f;
     }
-    for (const auto index : plane.indices)
+    for (const bool reached : reachesPlaneExtents)
     {
-        require(index < plane.vertices.size(),
-                "plane triangle index must address a vertex");
+        require(reached, "unit plane must reach both endpoints on X and Z");
     }
-    for (std::size_t triangle = 0; triangle < plane.indices.size(); triangle += 3)
-    {
-        const auto& a = plane.vertices[plane.indices[triangle]].position;
-        const auto& b = plane.vertices[plane.indices[triangle + 1]].position;
-        const auto& c = plane.vertices[plane.indices[triangle + 2]].position;
-        require((b - a).cross(c - a).length() > 0.0f,
-                "plane triangles must have nonzero area");
-    }
+    requireTrianglesAreValid(plane, "plane triangle index must address a vertex",
+                             "plane triangles must have nonzero area");
 }
 
 void testRandomArray()
