@@ -43,6 +43,8 @@ class OpenGLRenderer3D final : public Renderer3D
 
     void ensureProgram();
     Mesh upload(const Geometry3D& geometry);
+    MeshHandle createPrimitive(MeshHandle& cache, std::uint32_t id,
+                               Geometry3D (*makeGeometry)());
 
 public:
     OpenGLRenderer3D();

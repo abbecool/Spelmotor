@@ -149,24 +149,24 @@ OpenGLRenderer3D::Mesh OpenGLRenderer3D::upload(const Geometry3D& geometry)
     return mesh;
 }
 
+MeshHandle OpenGLRenderer3D::createPrimitive(MeshHandle& cache, std::uint32_t id,
+                                             Geometry3D (*makeGeometry)())
+{
+    if (cache.value != 0) return cache;
+    ensureProgram();
+    m_meshes.emplace(id, upload(makeGeometry()));
+    cache = MeshHandle{id};
+    return cache;
+}
+
 MeshHandle OpenGLRenderer3D::createBox()
 {
-    if (m_box.value != 0) return m_box;
-    ensureProgram();
-    constexpr std::uint32_t id = 1;
-    m_meshes.emplace(id, upload(makeBoxGeometry()));
-    m_box = MeshHandle{id};
-    return m_box;
+    return createPrimitive(m_box, 1, makeBoxGeometry);
 }
 
 MeshHandle OpenGLRenderer3D::createPlane()
 {
-    if (m_plane.value != 0) return m_plane;
-    ensureProgram();
-    constexpr std::uint32_t id = 2;
-    m_meshes.emplace(id, upload(makePlaneGeometry()));
-    m_plane = MeshHandle{id};
-    return m_plane;
+    return createPrimitive(m_plane, 2, makePlaneGeometry);
 }
 
 void OpenGLRenderer3D::setCamera(const Camera3D& camera)

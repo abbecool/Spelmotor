@@ -113,6 +113,12 @@ int main()
     auto& renderer = engine.renderer3D();
     const auto box = renderer.createBox();
     const auto plane = renderer.createPlane();
+    test::require(box.value != plane.value,
+                  "box and plane must have distinct mesh handles");
+    test::require(renderer.createBox().value == box.value,
+                  "repeated box creation must return the cached mesh handle");
+    test::require(renderer.createPlane().value == plane.value,
+                  "repeated plane creation must return the cached mesh handle");
 
     motor::ECS<> world;
     motor::CTransform3D directTransform;
