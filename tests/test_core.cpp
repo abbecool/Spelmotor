@@ -9,7 +9,9 @@
 #include <motor/math/Quaternion.hpp>
 #include <motor/math/Mat4.hpp>
 #include <motor/render3d/Geometry3D.hpp>
+#include <motor/render3d/WorldSubmission3D.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -405,6 +407,66 @@ void testSharedMeshHandle()
                 world.getComponent<motor::CMesh>(second).mesh == shared,
             "removing one entity must preserve the other mesh reference");
 }
+
+struct Recording3DDrawTarget
+{
+    struct Submission
+    {
+        motor::MeshHandle mesh;
+        motor::Mat4 model;
+    };
+    std::vector<Submission> submissions;
+
+    void draw(motor::MeshHandle mesh, const motor::Mat4& model)
+    {
+        submissions.push_back({mesh, model});
+    }
+};
+
+void testWorld3DSubmission()
+{
+    motor::ECS<> world;
+    const auto first = world.addEntity();
+    const auto shared = world.addEntity();
+    const auto transformOnly = world.addEntity();
+    const auto meshOnly = world.addEntity();
+    const auto spriteOnly = world.addEntity();
+
+    const motor::MeshHandle mesh{73};
+    motor::CTransform3D firstTransform;
+    firstTransform.position = {2.0f, 3.0f, -4.0f};
+    firstTransform.scale = {2.0f, 1.0f, 3.0f};
+    world.addComponent<motor::CTransform3D>(first, firstTransform);
+    world.addComponent<motor::CMesh>(first, mesh);
+    world.addComponent<motor::CTransform3D>(shared, motor::CTransform3D{});
+    world.copyComponent<motor::CMesh>(shared, first);
+    world.addComponent<motor::CTransform3D>(transformOnly, motor::CTransform3D{});
+    world.addComponent<motor::CMesh>(meshOnly, mesh);
+    world.addComponent<motor::CSprite>(spriteOnly);
+
+    Recording3DDrawTarget target;
+    motor::submitWorld3D(world, target);
+    require(target.submissions.size() == 2,
+            "3D submission must skip entities missing either 3D component and 2D entities");
+    const auto firstSubmission = std::find_if(
+        target.submissions.begin(), target.submissions.end(),
+        [](const auto& submission) {
+            const auto origin = submission.model.transformPoint({0, 0, 0});
+            return origin.x == 2.0f && origin.y == 3.0f && origin.z == -4.0f;
+        });
+    require(firstSubmission != target.submissions.end() &&
+                firstSubmission->mesh == mesh,
+            "3D submission must preserve mesh identity and model translation");
+    require(firstSubmission->model.transformPoint({1, 0, 0}).x == 4.0f,
+            "3D submission must preserve entity scale in model transform");
+
+    target.submissions.clear();
+    world.removeEntity(first);
+    motor::submitWorld3D(world, target);
+    require(target.submissions.size() == 1 && target.submissions[0].mesh == mesh &&
+                target.submissions[0].model.transformPoint({0, 0, 0}).x == 0.0f,
+            "removing one shared mesh instance must update later submissions");
+}
 } // namespace
 
 int main()
@@ -424,6 +486,7 @@ int main()
         testPrimitiveGeometry();
         testRandomArray();
         testSharedMeshHandle();
+        testWorld3DSubmission();
     }
     catch (const std::exception& error)
     {
