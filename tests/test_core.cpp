@@ -1,4 +1,5 @@
 #include <motor/Camera2D.hpp>
+#include <motor/Camera3D.hpp>
 #include <motor/Components3D.hpp>
 #include <motor/ECS.hpp>
 #include <motor/RandomArray.hpp>
@@ -181,6 +182,57 @@ void testMat4()
             "Mat4 multiplication must apply scale before translation");
 }
 
+void testCamera3DProjection()
+{
+    motor::Camera3D camera;
+    const auto defaultView = camera.viewMatrix();
+    require(defaultView.transformPoint({0.0f, 0.0f, -2.0f}) ==
+                motor::Vec3{0.0f, 0.0f, -2.0f},
+            "default Camera3D must face negative Z from the origin");
+
+    const auto projection = camera.projectionMatrix(2.0f);
+    require(std::fabs(projection(1, 1) - 1.7320508f) < 0.0001f &&
+                std::fabs(projection(0, 0) - 0.8660254f) < 0.0001f,
+            "default Camera3D perspective must use a 60 degree vertical field of view and aspect");
+    const auto nearPoint = projection.transformPoint({0.0f, 0.0f, -0.1f});
+    const auto farPoint = projection.transformPoint({0.0f, 0.0f, -1000.0f});
+    require(std::fabs(nearPoint.z + 1.0f) < 0.0001f &&
+                std::fabs(farPoint.z - 1.0f) < 0.0001f,
+            "default Camera3D clipping planes must map to OpenGL depth bounds");
+
+    camera.setPosition({1.0f, 2.0f, 3.0f});
+    camera.lookAt({3.0f, 2.0f, 3.0f});
+    const auto view = camera.viewMatrix();
+    const auto targetInView = view.transformPoint({3.0f, 2.0f, 3.0f});
+    require(std::fabs(targetInView.x) < 0.0001f &&
+                std::fabs(targetInView.y) < 0.0001f &&
+                std::fabs(targetInView.z + 2.0f) < 0.0001f,
+            "lookAt target must project straight ahead");
+    const auto targetInClip = (camera.projectionMatrix(1.0f) * view)
+                                  .transformPoint({3.0f, 2.0f, 3.0f});
+    require(std::fabs(targetInClip.x) < 0.0001f &&
+                std::fabs(targetInClip.y) < 0.0001f,
+            "a point straight ahead must project to screen center");
+
+    const auto wide = camera.projectionMatrix(2.0f);
+    const auto tall = camera.projectionMatrix(0.5f);
+    require(std::fabs(wide(0, 0) * 2.0f - tall(0, 0) * 0.5f) < 0.0001f &&
+                wide(1, 1) == tall(1, 1),
+            "viewport aspect must change horizontal scale while preserving vertical scale");
+    const auto minimized = camera.projectionMatrix(0.0f);
+    require(minimized(0, 0) == 1.0f && minimized(1, 1) == 1.0f,
+            "zero viewport aspect must return a safe identity projection");
+
+    camera.setPerspective(90.0f, 1.0f, 10.0f);
+    const auto overridden = camera.projectionMatrix(1.0f);
+    require(std::fabs(overridden(1, 1) - 1.0f) < 0.0001f &&
+                std::fabs(overridden.transformPoint({0.0f, 0.0f, -1.0f}).z + 1.0f) <
+                    0.0001f &&
+                std::fabs(overridden.transformPoint({0.0f, 0.0f, -10.0f}).z - 1.0f) <
+                    0.0001f,
+            "Camera3D perspective settings must override field of view and clipping");
+}
+
 void testPrimitiveGeometry()
 {
     const auto requireTrianglesAreValid = [](const motor::Geometry3D& geometry,
@@ -310,6 +362,7 @@ int main()
         testVec3();
         testQuaternionRotation();
         testMat4();
+        testCamera3DProjection();
         testPrimitiveGeometry();
         testRandomArray();
         testSharedMeshHandle();
