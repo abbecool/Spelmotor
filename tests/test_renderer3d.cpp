@@ -21,27 +21,40 @@ static_assert(requires(motor::Engine& engine) {
 
 namespace
 {
-void requireDepthState(bool enabled, GLint function, GLboolean write,
-                       GLdouble clearDepth, bool scissor, bool cull, bool blend)
+void requirePassState(const std::string& scenario, bool enabled, GLint function,
+                      GLboolean write, GLdouble clearDepth, bool scissor,
+                      bool cull, bool blend)
 {
-    test::require((glIsEnabled(GL_DEPTH_TEST) == GL_TRUE) == enabled,
-            "3D pass depth-test state mismatch");
+    const auto require = [&scenario](bool condition, const char* state) {
+        if (!condition)
+            throw std::runtime_error(scenario + ": " + state);
+    };
+    require((glIsEnabled(GL_DEPTH_TEST) == GL_TRUE) == enabled,
+            "depth-test state mismatch");
     GLint actualFunction = 0;
     GLboolean actualWrite = GL_FALSE;
     GLdouble actualClear = 0;
     glGetIntegerv(GL_DEPTH_FUNC, &actualFunction);
     glGetBooleanv(GL_DEPTH_WRITEMASK, &actualWrite);
     glGetDoublev(GL_DEPTH_CLEAR_VALUE, &actualClear);
-    test::require(actualFunction == function, "3D pass depth-function mismatch");
-    test::require(actualWrite == write, "3D pass depth-write mismatch");
-    test::require(std::abs(actualClear - clearDepth) < 0.00001,
-            "3D pass clear-depth mismatch");
-    test::require((glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE) == scissor,
-            "3D pass scissor-state mismatch");
-    test::require((glIsEnabled(GL_CULL_FACE) == GL_TRUE) == cull,
-            "3D pass cull-state mismatch");
-    test::require((glIsEnabled(GL_BLEND) == GL_TRUE) == blend,
-            "3D pass blend-state mismatch");
+    require(actualFunction == function, "depth-function mismatch");
+    require(actualWrite == write, "depth-write mismatch");
+    require(std::abs(actualClear - clearDepth) < 0.00001,
+            "clear-depth mismatch");
+    require((glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE) == scissor,
+            "scissor-state mismatch");
+    require((glIsEnabled(GL_CULL_FACE) == GL_TRUE) == cull,
+            "cull-state mismatch");
+    require((glIsEnabled(GL_BLEND) == GL_TRUE) == blend,
+            "blend-state mismatch");
+}
+
+void requireViewport(const GLint (&expected)[4], const std::string& scenario)
+{
+    GLint actual[4]{};
+    glGetIntegerv(GL_VIEWPORT, actual);
+    if (!std::equal(std::begin(expected), std::end(expected), std::begin(actual)))
+        throw std::runtime_error(scenario);
 }
 
 struct Image
@@ -256,6 +269,8 @@ int main()
                   "near red surface did not hide the far green surface when drawn last");
     test::require(countColor(overlaid, overlayColor) > 100,
                   "2D overlay was not visible over the depth-tested world");
+    test::require(matches(overlaid.pixels.data() + center, overlayColor),
+                  "2D overlay did not cover the center of the near surface");
     camera.setPosition({0.8f, 0.0f, 0.0f});
     const auto cameraMovedAfterOverlap = drawOverlappingBoxes(
         engine, pass, box, camera, false, false);
@@ -298,20 +313,14 @@ int main()
     glGetIntegerv(GL_VIEWPORT, viewportBefore);
 
     pass.beginPass();
-    GLint viewportDuring[4]{};
-    glGetIntegerv(GL_VIEWPORT, viewportDuring);
-    test::require(std::equal(std::begin(viewportBefore), std::end(viewportBefore),
-                       std::begin(viewportDuring)),
-            "3D pass changed the drawable viewport");
-    requireDepthState(true, GL_LESS, GL_TRUE, 1.0, false, false, true);
+    requireViewport(viewportBefore, "3D pass changed the drawable viewport while entering");
+    requirePassState("3D pass while active", true, GL_LESS, GL_TRUE, 1.0,
+                     false, false, true);
     pass.endPass();
 
-    GLint viewportAfter[4]{};
-    glGetIntegerv(GL_VIEWPORT, viewportAfter);
-    test::require(std::equal(std::begin(viewportBefore), std::end(viewportBefore),
-                       std::begin(viewportAfter)),
-            "3D pass did not restore the viewport");
-    requireDepthState(true, GL_GREATER, GL_FALSE, 0.37, true, false, true);
+    requireViewport(viewportBefore, "3D pass did not restore the viewport");
+    requirePassState("3D pass restored prior state", true, GL_GREATER, GL_FALSE,
+                     0.37, true, false, true);
 
     glViewport(11, 13, 79, 61);
     glDisable(GL_DEPTH_TEST);
@@ -323,17 +332,15 @@ int main()
     glDisable(GL_BLEND);
     glGetIntegerv(GL_VIEWPORT, viewportBefore);
     pass.beginPass();
-    glGetIntegerv(GL_VIEWPORT, viewportDuring);
-    test::require(std::equal(std::begin(viewportBefore), std::end(viewportBefore),
-                       std::begin(viewportDuring)),
-            "3D pass changed viewport while prior depth testing was disabled");
-    requireDepthState(true, GL_LESS, GL_TRUE, 1.0, false, false, false);
+    requireViewport(viewportBefore,
+                    "3D pass changed the viewport while entering from disabled depth testing");
+    requirePassState("3D pass active from disabled depth testing", true,
+                     GL_LESS, GL_TRUE, 1.0, false, false, false);
     pass.endPass();
-    glGetIntegerv(GL_VIEWPORT, viewportAfter);
-    test::require(std::equal(std::begin(viewportBefore), std::end(viewportBefore),
-                       std::begin(viewportAfter)),
-            "3D pass did not restore viewport while prior depth testing was disabled");
-    requireDepthState(false, GL_ALWAYS, GL_FALSE, 0.61, false, true, false);
+    requireViewport(viewportBefore,
+                    "3D pass did not restore the viewport after disabled depth testing");
+    requirePassState("3D pass restored disabled depth-testing state", false,
+                     GL_ALWAYS, GL_FALSE, 0.61, false, true, false);
 
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
