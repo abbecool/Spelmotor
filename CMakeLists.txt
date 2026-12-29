@@ -72,6 +72,10 @@ if(MOTOR_BUILD_TESTS)
         add_test(NAME motor_window_input_tests COMMAND motor_window_input_tests)
     endif()
 
+    add_executable(motor_engine_timing_tests tests/test_engine_timing.cpp)
+    target_link_libraries(motor_engine_timing_tests PRIVATE motor)
+    add_test(NAME motor_engine_timing_tests COMMAND motor_engine_timing_tests)
+
     add_executable(motor_audio_tests tests/audio/test_audio.cpp src/Audio.cpp)
     target_include_directories(motor_audio_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include

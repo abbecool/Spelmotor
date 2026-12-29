@@ -29,6 +29,9 @@ Engine::Engine(const EngineConfig& config)
 
 void Engine::beginFrame(Color clear)
 {
+    const auto frameStart = Clock::now();
+    m_deltaSeconds = std::chrono::duration<float>(frameStart - m_lastFrameStart).count();
+    m_lastFrameStart = frameStart;
     m_renderer->beginFrame(clear);
 }
 
