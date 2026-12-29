@@ -4,6 +4,7 @@
 #include <motor/RandomArray.hpp>
 #include <motor/Vec2.hpp>
 #include <motor/math/Vec3.hpp>
+#include <motor/math/Quaternion.hpp>
 
 #include <cmath>
 #include <cstdlib>
@@ -138,6 +139,29 @@ void testVec3()
             "normalizing zero Vec3 must stay finite");
 }
 
+void testQuaternionRotation()
+{
+    const motor::Quaternion identity;
+    const motor::Vec3 forward{0.0f, 0.0f, -1.0f};
+    require(identity.rotate(forward) == forward,
+            "identity quaternion must preserve a direction");
+
+    const auto quarterTurn = motor::Quaternion::fromAxisAngleDegrees(
+        {0.0f, 1.0f, 0.0f}, 90.0f);
+    const auto turned = quarterTurn.rotate(forward);
+    require(std::fabs(turned.x + 1.0f) < 0.0001f &&
+                std::fabs(turned.y) < 0.0001f && std::fabs(turned.z) < 0.0001f,
+            "positive 90 degree Y rotation must turn -Z toward -X");
+
+    const auto scaled = motor::Quaternion{0.0f, 2.0f, 0.0f, 2.0f};
+    require(std::fabs(scaled.rotate(forward).x + 1.0f) < 0.0001f,
+            "rotation must normalize its quaternion");
+    const auto restored = (quarterTurn * quarterTurn.inverse()).rotate(forward);
+    require(std::fabs(restored.x) < 0.0001f && std::fabs(restored.y) < 0.0001f &&
+                std::fabs(restored.z + 1.0f) < 0.0001f,
+            "a rotation followed by its inverse must restore the direction");
+}
+
 void testRandomArray()
 {
     const auto first = motor::generateRandomArray(16, 12345, -5, 5);
@@ -175,6 +199,7 @@ int main()
         testSubpixelPan();
         testVec2();
         testVec3();
+        testQuaternionRotation();
         testRandomArray();
         testSharedMeshHandle();
     }
