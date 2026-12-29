@@ -9,7 +9,7 @@ and decides how its loop updates input, simulation and drawing.
 Use CMake 3.15 or newer and a C++20 compiler. The windowed example and the
 window and renderer parts of motor require SDL3 3.4.0 or newer, plus
 SDL3_image and SDL3_ttf CMake packages. Audio builds require SDL3 and
-SDL3_mixer. The standalone example is enabled by default and requires both
+SDL3_mixer. Both standalone examples are enabled by default and require
 window and audio builds.
 
 On Windows, use MSYS2 UCRT64. In its UCRT64 terminal, update MSYS2 and install
@@ -45,19 +45,23 @@ Pop-Location
 ```
 
 When configured as the source directory, CMake enables motor's core test and
-the `motor_minimal_game` example. The example creates a window with a small
-sprite; hold WASD or the arrow keys to move it. Its source and sprite are in
-`motor/examples/`, and CMake copies the sprite beside the executable. Start
-the example with the build directory as its working directory so its relative
-`assets/player.png` path resolves correctly:
+the `motor_minimal_game` and `motor_minimal_game_3d` examples. The 2D example
+creates a window with a small sprite; hold WASD or the arrow keys to move it.
+The 3D example draws a plane and colored boxes and lets you fly using the
+mouse and keyboard. Their sources, CMake files, instructions and assets are
+under `examples/minimal_2d/` and `examples/minimal_3d/`. CMake copies each
+template's assets beside its executable. Run each with the build directory
+as its working directory:
 
 ```bash
 (cd build && ./motor_minimal_game)
+(cd build && ./motor_minimal_game_3d)
 ```
 
 ```powershell
 Push-Location build
 .\motor_minimal_game.exe
+.\motor_minimal_game_3d.exe
 Pop-Location
 ```
 
@@ -100,9 +104,11 @@ entry points together: construct `motor::Engine`, create a `motor::ECS<>`,
 read `engine.window().pollEvent()`, update Game-defined bindings and ECS data,
 then call `engine.beginFrame()`, use `motor::renderEcsPresentation()` and call
 `engine.endFrame()`. A Game does not need `motor::SceneManager` or physics to
-use those facilities. Tests and the example are enabled by default only when
-`motor/` itself is the CMake source directory; a Game adding motor as a
-subdirectory builds neither unless it opts in.
+use those facilities. Tests and both examples are enabled by default only
+when `motor/` itself is the CMake source directory; a Game adding motor as a
+subdirectory builds neither unless it opts in. `MOTOR_BUILD_EXAMPLE` still
+controls the 2D `motor_minimal_game` target; `MOTOR_BUILD_EXAMPLE_3D` controls
+`motor_minimal_game_3d`.
 
 ## Upgrading 2D contact handlers
 

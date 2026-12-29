@@ -9,6 +9,7 @@ endif()
 
 option(MOTOR_BUILD_TESTS "Build motor's standalone tests" ${MOTOR_STANDALONE})
 option(MOTOR_BUILD_EXAMPLE "Build the motor minimal Game example" ${MOTOR_STANDALONE})
+option(MOTOR_BUILD_EXAMPLE_3D "Build the motor minimal 3D Game example" ${MOTOR_BUILD_EXAMPLE})
 
 add_library(motor STATIC
     src/Camera2D.cpp
@@ -112,12 +113,14 @@ if(MOTOR_BUILD_EXAMPLE)
         message(FATAL_ERROR "motor_minimal_game requires MOTOR_BUILD_WINDOW and MOTOR_BUILD_AUDIO")
     endif()
 
-    add_executable(motor_minimal_game examples/minimal_game.cpp)
-    target_link_libraries(motor_minimal_game PRIVATE motor)
-    add_custom_command(TARGET motor_minimal_game POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/assets"
-            "$<TARGET_FILE_DIR:motor_minimal_game>/assets")
+    add_subdirectory(examples/minimal_2d)
+endif()
+
+if(MOTOR_BUILD_EXAMPLE_3D)
+    if(NOT MOTOR_BUILD_WINDOW OR NOT MOTOR_BUILD_AUDIO)
+        message(FATAL_ERROR "motor_minimal_game_3d requires MOTOR_BUILD_WINDOW and MOTOR_BUILD_AUDIO")
+    endif()
+    add_subdirectory(examples/minimal_3d)
 endif()
 
 if(MOTOR_BUILD_TESTS AND MOTOR_BUILD_WINDOW AND MOTOR_BUILD_AUDIO)
