@@ -4,6 +4,7 @@
 #include <motor/RandomArray.hpp>
 #include <motor/Vec2.hpp>
 #include <motor/math/Vec3.hpp>
+#include <motor/render3d/Geometry3D.hpp>
 
 #include <cmath>
 #include <cstdlib>
@@ -138,6 +139,93 @@ void testVec3()
             "normalizing zero Vec3 must stay finite");
 }
 
+void testPrimitiveGeometry()
+{
+    const auto sameColor = [](motor::Color lhs, motor::Color rhs) {
+        return lhs.r == rhs.r && lhs.g == rhs.g && lhs.b == rhs.b && lhs.a == rhs.a;
+    };
+    const motor::Geometry3D box = motor::makeBoxGeometry();
+    require(box.vertices.size() == 24 && box.indices.size() == 36,
+            "unit box must contain four vertices and two triangles per face");
+    for (const auto& vertex : box.vertices)
+    {
+        require(vertex.position.x >= -0.5f && vertex.position.x <= 0.5f &&
+                    vertex.position.y >= -0.5f && vertex.position.y <= 0.5f &&
+                    vertex.position.z >= -0.5f && vertex.position.z <= 0.5f,
+                "unit box vertices must be centered at the origin");
+    }
+    bool reachesBoxExtents[6]{};
+    for (const auto& vertex : box.vertices)
+    {
+        reachesBoxExtents[0] = reachesBoxExtents[0] || vertex.position.x == -0.5f;
+        reachesBoxExtents[1] = reachesBoxExtents[1] || vertex.position.x == 0.5f;
+        reachesBoxExtents[2] = reachesBoxExtents[2] || vertex.position.y == -0.5f;
+        reachesBoxExtents[3] = reachesBoxExtents[3] || vertex.position.y == 0.5f;
+        reachesBoxExtents[4] = reachesBoxExtents[4] || vertex.position.z == -0.5f;
+        reachesBoxExtents[5] = reachesBoxExtents[5] || vertex.position.z == 0.5f;
+    }
+    for (const bool reached : reachesBoxExtents)
+    {
+        require(reached, "unit box must span one meter on every axis");
+    }
+    for (std::size_t triangle = 0; triangle < box.indices.size(); triangle += 3)
+    {
+        const auto i0 = box.indices[triangle];
+        const auto i1 = box.indices[triangle + 1];
+        const auto i2 = box.indices[triangle + 2];
+        require(i0 < box.vertices.size() && i1 < box.vertices.size() &&
+                    i2 < box.vertices.size(),
+                "box triangle index must address a vertex");
+        const auto& a = box.vertices[i0].position;
+        const auto& b = box.vertices[i1].position;
+        const auto& c = box.vertices[i2].position;
+        require((b - a).cross(c - a).length() > 0.0f,
+                "box triangles must have nonzero area");
+    }
+    for (std::size_t face = 0; face < 6; ++face)
+    {
+        const auto color = box.vertices[face * 4].color;
+        for (std::size_t vertex = 1; vertex < 4; ++vertex)
+        {
+            require(sameColor(box.vertices[face * 4 + vertex].color, color),
+                    "box face must have a consistent vertex color");
+        }
+    }
+    for (std::size_t first = 0; first < 6; ++first)
+    {
+        for (std::size_t second = first + 1; second < 6; ++second)
+        {
+            require(!sameColor(box.vertices[first * 4].color,
+                               box.vertices[second * 4].color),
+                    "box faces must use distinguishable colors");
+        }
+    }
+
+    const motor::Geometry3D plane = motor::makePlaneGeometry();
+    require(plane.vertices.size() == 4 && plane.indices.size() == 6,
+            "unit plane must contain two triangles");
+    for (const auto& vertex : plane.vertices)
+    {
+        require(vertex.position.x >= -0.5f && vertex.position.x <= 0.5f &&
+                    vertex.position.z >= -0.5f && vertex.position.z <= 0.5f &&
+                    vertex.position.y == 0.0f,
+                "unit plane must span one meter on XZ at Y zero");
+    }
+    for (const auto index : plane.indices)
+    {
+        require(index < plane.vertices.size(),
+                "plane triangle index must address a vertex");
+    }
+    for (std::size_t triangle = 0; triangle < plane.indices.size(); triangle += 3)
+    {
+        const auto& a = plane.vertices[plane.indices[triangle]].position;
+        const auto& b = plane.vertices[plane.indices[triangle + 1]].position;
+        const auto& c = plane.vertices[plane.indices[triangle + 2]].position;
+        require((b - a).cross(c - a).length() > 0.0f,
+                "plane triangles must have nonzero area");
+    }
+}
+
 void testRandomArray()
 {
     const auto first = motor::generateRandomArray(16, 12345, -5, 5);
@@ -175,6 +263,7 @@ int main()
         testSubpixelPan();
         testVec2();
         testVec3();
+        testPrimitiveGeometry();
         testRandomArray();
         testSharedMeshHandle();
     }
