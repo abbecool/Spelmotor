@@ -4,6 +4,7 @@
 #include <motor/RandomArray.hpp>
 #include <motor/Vec2.hpp>
 #include <motor/math/Vec3.hpp>
+#include <motor/math/Mat4.hpp>
 
 #include <cmath>
 #include <cstdlib>
@@ -138,6 +139,23 @@ void testVec3()
             "normalizing zero Vec3 must stay finite");
 }
 
+void testMat4()
+{
+    const motor::Vec3 point{1.0f, 1.0f, 1.0f};
+    require(motor::Mat4::identity().transformPoint(point) == point,
+            "identity Mat4 must preserve points");
+
+    const motor::Mat4 translation = motor::Mat4::translation({5.0f, 0.0f, 0.0f});
+    require(translation.transformPoint(point) == motor::Vec3{6.0f, 1.0f, 1.0f} &&
+                translation.transformDirection(point) == point,
+            "translation Mat4 must move points but preserve directions");
+
+    const motor::Mat4 model = motor::Mat4::translation({5.0f, 0.0f, 0.0f}) *
+                              motor::Mat4::scale({2.0f, 3.0f, 4.0f});
+    require(model.transformPoint(point) == motor::Vec3{7.0f, 3.0f, 4.0f},
+            "Mat4 multiplication must apply scale before translation");
+}
+
 void testRandomArray()
 {
     const auto first = motor::generateRandomArray(16, 12345, -5, 5);
@@ -175,6 +193,7 @@ int main()
         testSubpixelPan();
         testVec2();
         testVec3();
+        testMat4();
         testRandomArray();
         testSharedMeshHandle();
     }
