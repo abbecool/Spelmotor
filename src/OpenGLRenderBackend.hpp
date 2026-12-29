@@ -1,9 +1,12 @@
 #pragma once
 
 #include "motor/RenderBackend.hpp"
+#include "motor/Renderer3D.hpp"
 #include "OpenGLGlyphAtlas.hpp"
 #include "OpenGLSpriteBatch.hpp"
 #include "FontSession.hpp"
+
+#include <glad/glad.h>
 
 #include <map>
 #include <optional>
@@ -12,7 +15,7 @@
 namespace motor
 {
 
-class OpenGLRenderBackend : public RenderBackend
+class OpenGLRenderBackend : public RenderBackend, public Renderer3D
 {
     struct OpenGLTexture
     {
@@ -40,6 +43,16 @@ class OpenGLRenderBackend : public RenderBackend
     std::map<std::string, OpenGLTexture> m_textures;
     std::map<std::string, Font> m_fonts;
     std::map<std::string, OpenGLGlyphAtlas> m_fontAtlases;
+    struct PassState
+    {
+        GLint viewport[4]{};
+        GLint depthFunction = GL_LESS;
+        GLboolean depthWrite = GL_TRUE;
+        GLdouble clearDepth = 1.0;
+        GLboolean depthTest = GL_FALSE;
+    };
+    PassState m_savedPassState;
+    bool m_passOpen = false;
 
     const OpenGLTexture& getTexture(const TextureHandle& texture) const;
     TTF_Font* getFont(const std::string& name) const;
@@ -60,6 +73,8 @@ public:
     void onWindowResized(int width, int height) override;
     void beginFrame(Color clearColor) override;
     void endFrame() override;
+    void beginPass() override;
+    void endPass() override;
 
     void setWorldView(const RenderView& view) override;
     void drawSprite(const SpriteDrawCommand& command) override;

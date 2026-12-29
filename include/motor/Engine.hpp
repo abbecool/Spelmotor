@@ -3,6 +3,7 @@
 #include <motor/Audio.hpp>
 #include <motor/RenderBackend.hpp>
 #include <motor/RenderDriver.hpp>
+#include <motor/Renderer3D.hpp>
 #include <motor/Window.hpp>
 
 #include <chrono>
@@ -31,6 +32,7 @@ class Engine
     Clock::time_point m_lastFpsUpdate = m_frameStart;
     Audio m_audio;
     std::unique_ptr<RenderBackend> m_renderer;
+    Renderer3D* m_renderer3D = nullptr;
     int m_framerate;
     std::chrono::nanoseconds m_elapsed{};
     int m_samples = 0;
@@ -41,6 +43,7 @@ public:
 
     Window& window() { return m_window; }
     RenderBackend& renderer() { return *m_renderer; }
+    Renderer3D& renderer3D();
     Audio& audio() { return m_audio; }
     int framerate() const { return m_framerate; }
 

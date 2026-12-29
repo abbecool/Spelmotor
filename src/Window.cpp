@@ -78,6 +78,7 @@ Window::Window(const char* title, int width, int height, Graphics graphics)
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+        SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
         flags |= SDL_WINDOW_OPENGL;
     }
     m_handle.reset(SDL_CreateWindow(title, width, height, flags));

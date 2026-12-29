@@ -20,11 +20,25 @@ Engine::Engine(const EngineConfig& config)
         m_renderer = std::make_unique<SDLRenderBackend>(handle);
         break;
     case RenderDriver::OpenGL:
-        m_renderer = std::make_unique<OpenGLRenderBackend>(handle);
+    {
+        auto backend = std::make_unique<OpenGLRenderBackend>(handle);
+        m_renderer3D = backend.get();
+        m_renderer = std::move(backend);
         break;
+    }
     default:
         throw std::invalid_argument("Unknown render driver.");
     }
+}
+
+Renderer3D& Engine::renderer3D()
+{
+    if (!m_renderer3D)
+    {
+        throw std::runtime_error(
+            "3D rendering is unavailable with the SDL renderer; select the OpenGL driver.");
+    }
+    return *m_renderer3D;
 }
 
 void Engine::beginFrame(Color clear)

@@ -66,6 +66,12 @@ if(MOTOR_BUILD_TESTS)
     target_link_libraries(motor_core_tests PRIVATE motor)
     add_test(NAME motor_core_tests COMMAND motor_core_tests)
 
+    if(MOTOR_BUILD_WINDOW AND MOTOR_BUILD_AUDIO)
+        add_executable(motor_renderer3d_tests tests/test_renderer3d.cpp)
+        target_link_libraries(motor_renderer3d_tests PRIVATE motor)
+        add_test(NAME motor_renderer3d_tests COMMAND motor_renderer3d_tests)
+    endif()
+
     add_executable(motor_audio_tests tests/audio/test_audio.cpp src/Audio.cpp)
     target_include_directories(motor_audio_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
