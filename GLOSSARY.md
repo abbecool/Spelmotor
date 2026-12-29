@@ -15,3 +15,9 @@ A distinct part of a **Game**, such as gameplay or an inventory. A single **Scen
 
 **Game template**:
 A small playable **Game** that demonstrates **motor** and serves as a starting point for an independent **Game**.
+
+**Spectator**:
+The free-flying viewpoint in the first 3D **Game template**. The spectator has no visible body and can pass through scenery.
+
+**Terrain chunk**:
+A section of a landscape that a **Game** can load, update or hide independently.

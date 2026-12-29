@@ -1,6 +1,6 @@
 # 3D support in motor
 
-Rounds 1–3 are answered. [Continue with Round 4](3d-round-4.md). This is a design record. Implementation and GitHub issue creation are pending.
+Q1–Q57 are settled. [Round 4](3d-round-4.md) covers the public API and terrain. Round 5 defines the first playable milestone. Round 6 narrows the scope to additive work. See the [published specification](https://github.com/abbecool/Spelmotor/issues/1) and [implementation tickets](3d-first-playable.md).
 
 ## Round 1 · Goals and delivery order (Q1–Q8)
 
@@ -11,7 +11,7 @@ Round 3 refined the original player idea. The first playable Game controls a fre
 When the design is agreed, organize GitHub issues in two sets.
 
 1. **First playable.** Include only work needed to run the spectator Game described below and preserve the 2D workflow.
-2. **Follow-up work.** Start with simple collisions and the collectible with audio. Plan terrain early. Make model loading the first advanced feature, followed by lighting and then shadows.
+2. **Advanced.** All deferred work belongs here, including early additions such as collisions, the collectible with audio and the terrain experiment. Preserve the order of model loading, lighting and shadows. Defer detailed planning of this set.
 
 Later work includes skeletal animation, 3D collision and physics, spatial audio and 3D debug rendering. Defer editor work. Support perspective and orthographic views across genres, leaving gameplay and camera controls to each Game.
 
@@ -39,12 +39,56 @@ Use a first-person spectator camera. Capture relative mouse motion for looking a
 
 ### Geometry and materials (Q25–Q26)
 
-The initial shape selection is a box (including a cube), plane, sphere, cylinder and cone. Allow custom indexed meshes from vertices and indices. Generate built-in geometry in motor and share it across entities. Defer capsules. Support solid color, vertex colors and textures with optional tint. Give cube faces distinct vertex colors so depth is readable before lighting arrives.
+First playable needs only a box (including a cube) and a plane. Generate shared geometry in motor. Use vertex colors to distinguish cube faces without lighting or a material component. Advanced includes spheres, cylinders, cones, custom indexed mesh submission, materials and tinted textures. Defer capsules.
 
 ### Templates and HUD (Q28–Q29)
 
 Keep the moving sprite and spectator examples in examples/minimal_2d/ and examples/minimal_3d/. Each gets a main.cpp, CMakeLists.txt, README.md and assets directory. Keep gameplay in one readable file with no mandatory scene manager, inheritance hierarchy or manifest. Draw controls and FPS over the 3D world with the existing text renderer. Add the collection count when the collectible arrives.
 
-### Early follow-ups (Q24–Q25, Q27)
+### Advanced (Q24–Q25, Q27)
 
-The spectator can fly through geometry in the first playable build. Follow up with reusable AABB3D overlap tests and Game-owned blocking against solid boxes. Defer general collision response and spatial partitioning. Then demonstrate a floating yellow sphere that disappears on contact, plays a sound and respawns elsewhere. The Game owns collection rules. Decide terrain representation early in [Round 4](3d-round-4.md). Terrain implementation is outside the first playable milestone.
+The spectator can fly through geometry in the first playable build. Later add reusable AABB3D overlap tests and Game-owned blocking against solid boxes. Defer general collision response and spatial partitioning. Then demonstrate a floating yellow sphere that disappears on contact, plays a sound and respawns elsewhere. The Game owns collection rules. [Round 4](3d-round-4.md) records the terrain decision.
+
+## Round 5 · First playable implementation decisions
+
+### Rendering and transforms (Q39–Q42)
+
+Use one internal unlit 3D shader with vertex colors, indexed geometry and depth testing. Center both meshes at the origin. A unit cube measures one meter on each axis. A unit plane spans one meter along X and Z at Y = 0. Placing a unit cube at (0, 0.5, 0) rests it on that plane.
+
+CTransform3D defaults to zero position, identity quaternion and unit scale. Support nonuniform scale. Defer parent-child transform propagation to Advanced.
+
+Use floats, column-major matrix storage and column vectors. Compose the model matrix as translation × rotation × scale. Positive rotations follow the right-hand rule. Use degrees in public rotation helpers and radians for trigonometry. The identity quaternion is (0, 0, 0, 1) in XYZW order.
+
+### Camera, timing and scene (Q43–Q46)
+
+Start with perspective projection. Default to the origin, -Z forward, +Y up, 60° vertical field of view, 0.1 m near plane, 1,000 m far plane and automatic viewport aspect ratio. Allow overrides. Orthographic projection belongs to Advanced.
+
+The template owns bindings, speed, sensitivity and pitch limits. Add Engine::deltaSeconds() measuring elapsed time between frame starts including frame limiting. Preserve existing timing and FPS behavior.
+
+Use a solid background, a large plane and about ten static colored boxes. Vary their scale and elevate some as platforms. The spectator flies freely through them.
+
+### Fonts and launching (Q47–Q48)
+
+Support Heaven-Hell's named TrueType (.ttf) assets through the existing font loader. The 3D HUD uses the 2D text renderer. Keep font choice in the Game.
+
+Keep MOTOR_BUILD_EXAMPLE and the motor_minimal_game target. Add motor_minimal_game_3d. Build both by default standalone and neither by default as a submodule. Provide separate selectable VS Code Windows launch configurations with matching pre-launch build tasks. Each builds its own target and launches with its assets available.
+
+### Verification (Q49)
+
+Automate Vec3, matrix, quaternion, camera, projection and ECS mesh discovery checks without a window. Run existing tests. Manually launch both templates, check spectator controls, depth, resizing and the 2D HUD over 3D. Build and smoke-test Heaven-Hell against the candidate motor revision.
+
+## Round 6 · Additive scope and delivery (Q50–Q55)
+
+Preserve the current 2D renderers, APIs, defaults, frame behavior and Game behavior. Add a separate opt-in OpenGL 3D renderer. Limit shared changes to the integration needed by the approved features. Avoid unrelated cleanup, file moves and changes to Heaven-Hell.
+
+Use Heaven-Hell's TTF assets. Its HUD uses Minecraft.ttf and its grid labels use OCRAEXT.TTF. Reuse the existing font loader. No substitute font was requested.
+
+Group new math and 3D rendering files under math/ and render3d/ in the public and private trees. Keep Components3D.hpp separate. Add an optional motor/Motor.hpp convenience header. Keep one motor library and make math available without SDL.
+
+Plan one parent GitHub issue with small dependency-linked children suitable for Luna medium. Require TDD, parallel work where dependencies allow and a buildable engine after each issue. Verify Heaven-Hell against the candidate without updating its pin.
+
+## Final decisions (Q56–Q57)
+
+Use locally supplied Heaven-Hell fonts and document setup. Do not redistribute them. The HUD uses Minecraft.ttf.
+
+Test public behavior through known math and projection results, transform outcomes, observable ECS submissions and input events. Use repeatable visual checks for rendering, build and launch checks for templates, and existing tests plus Heaven-Hell gameplay for compatibility.
