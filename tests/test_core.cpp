@@ -1,6 +1,7 @@
 #include <motor/Camera2D.hpp>
 #include <motor/RandomArray.hpp>
 #include <motor/Vec2.hpp>
+#include <motor/math/Vec3.hpp>
 
 #include <cmath>
 #include <cstdlib>
@@ -102,6 +103,39 @@ void testVec2()
             "Vec2 normalization did not preserve direction");
 }
 
+void testVec3()
+{
+    const motor::Vec3 zero;
+    require(zero.x == 0.0f && zero.y == 0.0f && zero.z == 0.0f,
+            "Vec3 must default to zero");
+
+    const motor::Vec3 direction{3.0f, 4.0f, 0.0f};
+    require(direction.length() == 5.0f, "Vec3 length must use all components");
+    const motor::Vec3 normalized = direction.norm();
+    require(std::fabs(normalized.x - 0.6f) < 0.0001f &&
+                std::fabs(normalized.y - 0.8f) < 0.0001f && normalized.z == 0.0f,
+            "Vec3 normalization did not preserve direction");
+
+    const motor::Vec3 right{1.0f, 0.0f, 0.0f};
+    const motor::Vec3 up{0.0f, 1.0f, 0.0f};
+    const motor::Vec3 forward = right.cross(up);
+    require(forward.x == 0.0f && forward.y == 0.0f && forward.z == 1.0f,
+            "right cross up must point toward positive Z");
+    require(right.dot(up) == 0.0f, "perpendicular Vec3 dot product must be zero");
+
+    const motor::Vec3 combined = right + up * 2.0f - forward;
+    require(combined.x == 1.0f && combined.y == 2.0f && combined.z == -1.0f,
+            "Vec3 arithmetic produced unexpected components");
+    const motor::Vec3 quotient = motor::Vec3{12.0f, 18.0f, 28.0f} /
+                                 motor::Vec3{3.0f, 6.0f, 7.0f};
+    require(quotient == motor::Vec3{4.0f, 3.0f, 4.0f},
+            "Vec3 division must divide each component independently");
+    const motor::Vec3 zeroNormalized = zero.norm();
+    require(std::isfinite(zeroNormalized.x) && std::isfinite(zeroNormalized.y) &&
+                std::isfinite(zeroNormalized.z) && zeroNormalized.length() == 0.0f,
+            "normalizing zero Vec3 must stay finite");
+}
+
 void testRandomArray()
 {
     const auto first = motor::generateRandomArray(16, 12345, -5, 5);
@@ -119,6 +153,7 @@ int main()
         testPan();
         testSubpixelPan();
         testVec2();
+        testVec3();
         testRandomArray();
     }
     catch (const std::exception& error)
