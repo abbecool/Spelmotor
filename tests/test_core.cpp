@@ -10,7 +10,7 @@
 #include <motor/math/Mat4.hpp>
 #include <motor/render3d/Geometry3D.hpp>
 #include <motor/render3d/WorldSubmission3D.hpp>
-#include "../examples/minimal_3d/SpectatorControls.hpp"
+#include "../examples/minimal_3d/Spectator.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -505,6 +505,49 @@ void testSpectatorControls()
     controls.update(1.0f);
     require(controls.position() == released,
             "Escape must clear held movement keys");
+
+    example3d::SpectatorControls pitched;
+    pitched.handle({motor::InputEvent::Type::Press, motor::InputCode::MouseLeft});
+    pitched.handle({motor::InputEvent::Type::RelativePointerMove, {}, 0, -375});
+    const auto pitchedStart = pitched.position();
+    pitched.handle({motor::InputEvent::Type::Press, motor::InputCode::W});
+    pitched.update(1.0f);
+    require(pitched.position().y > 5.0f &&
+                pitched.position().z < -2.0f,
+            "pitched W must pass through the obstacle position without collision");
+    pitched.handle({motor::InputEvent::Type::Release, motor::InputCode::W});
+    const auto afterForward = pitched.position();
+    pitched.update(1.0f);
+    require(pitched.position() == afterForward,
+            "released W must leave the spectator stationary");
+    pitched.handle({motor::InputEvent::Type::Press, motor::InputCode::S});
+    pitched.update(1.0f);
+    require(pitched.position().y < afterForward.y &&
+                pitched.position().z > afterForward.z,
+            "S must fly backward along pitched camera direction");
+
+    example3d::SpectatorControls strafe;
+    const auto strafeStart = strafe.position();
+    strafe.handle({motor::InputEvent::Type::Press, motor::InputCode::D});
+    strafe.update(1.0f);
+    require(std::abs((strafe.position().x - strafeStart.x) - 5.0f) < 0.001f,
+            "D must strafe right");
+    strafe.handle({motor::InputEvent::Type::Release, motor::InputCode::D});
+    strafe.handle({motor::InputEvent::Type::Press, motor::InputCode::A});
+    strafe.update(1.0f);
+    require(std::abs(strafe.position().x - strafeStart.x) < 0.001f,
+            "A must strafe left");
+    strafe.handle({motor::InputEvent::Type::Release, motor::InputCode::A});
+    strafe.handle({motor::InputEvent::Type::Press, motor::InputCode::LeftShift});
+    const float altitude = strafe.position().y;
+    strafe.update(1.0f);
+    require(std::abs((strafe.position().y - altitude) + 5.0f) < 0.001f,
+            "Shift must descend along world Y");
+    strafe.handle({motor::InputEvent::Type::Release, motor::InputCode::LeftShift});
+    const auto afterShift = strafe.position();
+    strafe.update(1.0f);
+    require(strafe.position() == afterShift,
+            "released Shift must leave the spectator stationary");
 }
 } // namespace
 

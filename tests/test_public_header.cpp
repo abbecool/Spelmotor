@@ -27,4 +27,3 @@ int main()
     camera.lookAt({0.0f, 0.0f, -1.0f});
     return camera.projectionMatrix(800, 600)(3, 2) == -1.0f ? 0 : 1;
 }
-

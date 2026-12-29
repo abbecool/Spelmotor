@@ -20,3 +20,13 @@ cmake --build build --target motor_minimal_game_3d
 Commit `.gitmodules` and the `external/motor` gitlink to record the exact
 motor revision. The template runs without a font or other private assets.
 Its CMake post-build step copies `assets` beside the executable.
+
+## Manual smoke check
+
+From the repository root, run `cmake --build build --target
+motor_minimal_game_3d`, then launch `build/motor_minimal_game_3d.exe`. Left-click
+to capture, pitch the view up, and hold W to confirm the camera climbs while
+moving forward. Try S, A/D, and Space/Shift; release the keys and confirm the
+camera stops. From the start, hold A briefly, then W for about two seconds to
+fly through the box at (-1, 1, -7). Press Escape, resize the window, and
+confirm rendering continues.
