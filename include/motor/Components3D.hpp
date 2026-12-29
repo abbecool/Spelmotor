@@ -1,9 +1,26 @@
 #pragma once
 
 #include <cstdint>
+#include <motor/math/Mat4.hpp>
+#include <motor/math/Quaternion.hpp>
+#include <motor/math/Vec3.hpp>
 
 namespace motor
 {
+// Position, orientation and nonuniform scale for an entity in 3D space.
+struct CTransform3D
+{
+    Vec3 position{};
+    Quaternion rotation{};
+    Vec3 scale{1.0f, 1.0f, 1.0f};
+
+    Mat4 modelMatrix() const
+    {
+        return Mat4::translation(position) * Mat4::rotation(rotation) *
+               Mat4::scale(scale);
+    }
+};
+
 // Identifies geometry owned by a renderer. This value does not own the mesh.
 struct MeshHandle
 {
