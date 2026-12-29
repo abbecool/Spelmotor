@@ -10,6 +10,7 @@
 #include <motor/math/Mat4.hpp>
 #include <motor/render3d/Geometry3D.hpp>
 #include <motor/render3d/WorldSubmission3D.hpp>
+#include "../examples/minimal_3d/SpectatorControls.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -467,6 +468,44 @@ void testWorld3DSubmission()
                 target.submissions[0].model.transformPoint({0, 0, 0}).x == 0.0f,
             "removing one shared mesh instance must update later submissions");
 }
+
+void testSpectatorControls()
+{
+    example3d::SpectatorControls controls;
+    controls.handle({motor::InputEvent::Type::Press, motor::InputCode::MouseLeft});
+    require(controls.captured(), "left click must capture spectator look");
+    controls.handle({motor::InputEvent::Type::Press, motor::InputCode::W});
+    controls.handle({motor::InputEvent::Type::Press, motor::InputCode::Space});
+    const auto start = controls.position();
+    controls.update(1.0f);
+    require(std::abs(controls.position().x) < 0.001f &&
+                std::abs((controls.position().y - start.y) - 3.53553f) < 0.001f &&
+                std::abs((controls.position().z - start.z) + 3.53553f) < 0.001f,
+            "combined forward and rise movement must normalize and use seconds");
+    controls.handle({motor::InputEvent::Type::RelativePointerMove, {}, 1000, -1000});
+    require(controls.pitchDegrees() <= 89.0f && controls.pitchDegrees() > 88.0f,
+            "mouse pitch must clamp short of vertical");
+    controls.handle({motor::InputEvent::Type::Release, motor::InputCode::W});
+    const auto altitudeStart = controls.position();
+    controls.update(1.0f);
+    require(std::abs((controls.position().y - altitudeStart.y) - 5.0f) < 0.001f &&
+                std::abs(controls.position().z - altitudeStart.z) < 0.001f,
+            "Space must rise along world Y regardless of camera pitch");
+    controls.handle({motor::InputEvent::Type::FocusLost});
+    require(!controls.captured(), "focus loss must release spectator look");
+    const auto position = controls.position();
+    controls.update(1.0f);
+    require(controls.position() == position,
+            "focus loss must clear held movement keys");
+    controls.handle({motor::InputEvent::Type::Press, motor::InputCode::MouseLeft});
+    controls.handle({motor::InputEvent::Type::Press, motor::InputCode::W});
+    controls.handle({motor::InputEvent::Type::Press, motor::InputCode::Escape});
+    require(!controls.captured(), "Escape must release spectator look");
+    const auto released = controls.position();
+    controls.update(1.0f);
+    require(controls.position() == released,
+            "Escape must clear held movement keys");
+}
 } // namespace
 
 int main()
@@ -487,6 +526,7 @@ int main()
         testRandomArray();
         testSharedMeshHandle();
         testWorld3DSubmission();
+        testSpectatorControls();
     }
     catch (const std::exception& error)
     {
