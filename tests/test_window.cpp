@@ -26,29 +26,64 @@ void pushMouseMotion(float x, float y, float xrel, float yrel)
     require(SDL_PushEvent(&event), "could not push mouse motion");
 }
 
+void pushKey(SDL_Keycode key)
+{
+    SDL_Event event{};
+    event.type = SDL_EVENT_KEY_DOWN;
+    event.key.key = key;
+    event.key.down = true;
+    require(SDL_PushEvent(&event), "could not push key press");
+}
+
+motor::InputEvent pollUntil(motor::Window& window, motor::InputEvent::Type type)
+{
+    for (int attempt = 0; attempt < 32; ++attempt)
+    {
+        const auto event = window.pollEvent();
+        if (event && event->type == type)
+            return *event;
+    }
+    throw std::runtime_error("expected input event was not delivered");
+}
+
+void applySpectatorCapturePolicy(motor::Window& window,
+                                 const motor::InputEvent& event)
+{
+    if (event.type == motor::InputEvent::Type::Press &&
+        event.code == motor::InputCode::MouseLeft && !window.isMouseCaptured())
+        window.setMouseCapture(true);
+    else if (event.type == motor::InputEvent::Type::Press &&
+             event.code == motor::InputCode::Escape && window.isMouseCaptured())
+        window.setMouseCapture(false);
+}
+
 void testMouseCaptureAndRelativeMotion()
 {
     motor::Window window("input test", 320, 240);
-    pushMouseMotion(20, 20, 90, 90);
-    window.setMouseCapture(true);
+    SDL_Event click{};
+    click.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    click.button.button = SDL_BUTTON_LEFT;
+    click.button.down = true;
+    require(SDL_PushEvent(&click), "could not push capture click");
+    applySpectatorCapturePolicy(
+        window, pollUntil(window, motor::InputEvent::Type::Press));
     require(window.isMouseCaptured(), "window did not capture the mouse");
 
-    pushMouseMotion(120, 80, 4, -3);
-    bool sawFreshRelative = false;
-    for (int attempt = 0; attempt < 8; ++attempt)
+    const float deltas[][2] = {{4, -3}, {-2, 5}, {7, 1}};
+    for (const auto& delta : deltas)
     {
-        const auto relative = window.pollEvent();
-        if (relative && relative->type == motor::InputEvent::Type::RelativePointerMove &&
-            relative->x == 4 && relative->y == -3)
-        {
-            sawFreshRelative = true;
-            break;
-        }
+        pushMouseMotion(120, 80, delta[0], delta[1]);
+        const auto relative = pollUntil(
+            window, motor::InputEvent::Type::RelativePointerMove);
+        require(relative.x == delta[0] && relative.y == delta[1],
+                "continuous captured motion must preserve each relative delta");
     }
-    require(sawFreshRelative,
-            "captured motion must expose relative deltas");
 
-    window.setMouseCapture(false);
+    pushKey(SDLK_ESCAPE);
+    const auto escape = pollUntil(window, motor::InputEvent::Type::Press);
+    require(escape.code == motor::InputCode::Escape,
+            "Escape must reach the Game through Window input");
+    applySpectatorCapturePolicy(window, escape);
     require(!window.isMouseCaptured(), "window did not release the mouse");
     pushMouseMotion(120, 80, 4, -3);
     bool sawAbsolute = false;
