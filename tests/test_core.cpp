@@ -1,7 +1,7 @@
 #include <motor/Camera2D.hpp>
 #include <motor/RandomArray.hpp>
 #include <motor/Vec2.hpp>
-#include <motor/Vec3.hpp>
+#include <motor/math/Vec3.hpp>
 
 #include <cmath>
 #include <cstdlib>
@@ -126,6 +126,10 @@ void testVec3()
     const motor::Vec3 combined = right + up * 2.0f - forward;
     require(combined.x == 1.0f && combined.y == 2.0f && combined.z == -1.0f,
             "Vec3 arithmetic produced unexpected components");
+    const motor::Vec3 quotient = motor::Vec3{12.0f, 18.0f, 28.0f} /
+                                 motor::Vec3{3.0f, 6.0f, 7.0f};
+    require(quotient == motor::Vec3{4.0f, 3.0f, 4.0f},
+            "Vec3 division must divide each component independently");
     const motor::Vec3 zeroNormalized = zero.norm();
     require(std::isfinite(zeroNormalized.x) && std::isfinite(zeroNormalized.y) &&
                 std::isfinite(zeroNormalized.z) && zeroNormalized.length() == 0.0f,
