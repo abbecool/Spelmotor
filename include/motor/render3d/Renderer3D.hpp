@@ -14,6 +14,7 @@ public:
     virtual void beginPass() = 0;
     virtual void endPass() = 0;
     virtual MeshHandle createBox() = 0;
+    virtual MeshHandle createPlane() = 0;
     virtual void setCamera(const Camera3D& camera) = 0;
     virtual void draw(MeshHandle mesh, const Mat4& model) = 0;
     void draw(MeshHandle mesh, const CTransform3D& transform)

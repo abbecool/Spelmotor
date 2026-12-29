@@ -38,6 +38,7 @@ class OpenGLRenderer3D final : public Renderer3D
     GLint m_projectionUniform = -1;
     GLint m_modelUniform = -1;
     MeshHandle m_box{};
+    MeshHandle m_plane{};
     std::unordered_map<std::uint32_t, Mesh> m_meshes;
 
     void ensureProgram();
@@ -49,6 +50,7 @@ public:
     void beginPass() override;
     void endPass() override;
     MeshHandle createBox() override;
+    MeshHandle createPlane() override;
     void setCamera(const Camera3D& camera) override;
     void draw(MeshHandle mesh, const Mat4& model) override;
 

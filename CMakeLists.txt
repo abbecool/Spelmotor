@@ -85,6 +85,12 @@ if(MOTOR_BUILD_TESTS)
         target_include_directories(motor_renderer3d_tests PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/include)
         add_test(NAME motor_renderer3d_tests COMMAND motor_renderer3d_tests)
+
+        add_executable(motor_world3d_rendering_tests tests/test_world3d_rendering.cpp)
+        target_link_libraries(motor_world3d_rendering_tests PRIVATE motor)
+        target_include_directories(motor_world3d_rendering_tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/include)
+        add_test(NAME motor_world3d_rendering_tests COMMAND motor_world3d_rendering_tests)
     endif()
 
     add_executable(motor_audio_tests tests/audio/test_audio.cpp src/Audio.cpp)

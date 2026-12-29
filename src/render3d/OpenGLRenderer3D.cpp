@@ -159,6 +159,16 @@ MeshHandle OpenGLRenderer3D::createBox()
     return m_box;
 }
 
+MeshHandle OpenGLRenderer3D::createPlane()
+{
+    if (m_plane.value != 0) return m_plane;
+    ensureProgram();
+    constexpr std::uint32_t id = 2;
+    m_meshes.emplace(id, upload(makePlaneGeometry()));
+    m_plane = MeshHandle{id};
+    return m_plane;
+}
+
 void OpenGLRenderer3D::setCamera(const Camera3D& camera)
 {
     m_camera = camera;
