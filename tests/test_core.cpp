@@ -1,4 +1,6 @@
 #include <motor/Camera2D.hpp>
+#include <motor/Components3D.hpp>
+#include <motor/ECS.hpp>
 #include <motor/RandomArray.hpp>
 #include <motor/Vec2.hpp>
 
@@ -108,6 +110,25 @@ void testRandomArray()
     const auto second = motor::generateRandomArray(16, 12345, -5, 5);
     require(first == second, "seeded random arrays differ");
 }
+
+void testSharedMeshHandle()
+{
+    motor::ECS<> world;
+    const auto first = world.addEntity();
+    const auto second = world.addEntity();
+    const motor::MeshHandle shared{42};
+
+    world.addComponent<motor::CMesh>(first, shared);
+    world.copyComponent<motor::CMesh>(second, first);
+    require(world.getComponent<motor::CMesh>(first).mesh == shared &&
+                world.getComponent<motor::CMesh>(second).mesh == shared,
+            "copied mesh components must refer to the same renderer mesh");
+
+    world.removeEntity(first);
+    require(!world.hasComponent<motor::CMesh>(first) &&
+                world.getComponent<motor::CMesh>(second).mesh == shared,
+            "removing one entity must preserve the other mesh reference");
+}
 } // namespace
 
 int main()
@@ -120,6 +141,7 @@ int main()
         testSubpixelPan();
         testVec2();
         testRandomArray();
+        testSharedMeshHandle();
     }
     catch (const std::exception& error)
     {
