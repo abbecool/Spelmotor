@@ -119,3 +119,9 @@ if(MOTOR_BUILD_EXAMPLE)
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/assets"
             "$<TARGET_FILE_DIR:motor_minimal_game>/assets")
 endif()
+
+if(MOTOR_BUILD_TESTS AND MOTOR_BUILD_WINDOW AND MOTOR_BUILD_AUDIO)
+    add_executable(motor_public_header_tests tests/test_public_header.cpp)
+    target_link_libraries(motor_public_header_tests PRIVATE motor)
+    add_test(NAME motor_public_header_tests COMMAND motor_public_header_tests)
+endif()
