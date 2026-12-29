@@ -24,7 +24,9 @@ std::optional<InputCode> inputCodeFromKey(SDL_Keycode key)
     case SDLK_I: return InputCode::I;
     case SDLK_L: return InputCode::L;
     case SDLK_E: return InputCode::E;
+    case SDLK_SPACE: return InputCode::Space;
     case SDLK_LSHIFT: return InputCode::LeftShift;
+    case SDLK_RSHIFT: return InputCode::RightShift;
     case SDLK_LCTRL: return InputCode::LeftCtrl;
     case SDLK_ESCAPE: return InputCode::Escape;
     case SDLK_U: return InputCode::U;
