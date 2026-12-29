@@ -1,6 +1,9 @@
 #include <motor/Engine.hpp>
 #include "OpenGLRenderBackend.hpp"
 #include "SDLRenderBackend.hpp"
+#include "render3d/OpenGLRenderer3D.hpp"
+
+#include <SDL3/SDL.h>
 
 #include <stdexcept>
 #include <thread>
@@ -22,7 +25,7 @@ Engine::Engine(const EngineConfig& config)
     case RenderDriver::OpenGL:
     {
         auto backend = std::make_unique<OpenGLRenderBackend>(handle);
-        m_renderer3D = backend.get();
+        m_openGLDriver = true;
         m_renderer = std::move(backend);
         break;
     }
@@ -33,10 +36,17 @@ Engine::Engine(const EngineConfig& config)
 
 Renderer3D& Engine::renderer3D()
 {
-    if (!m_renderer3D)
+    if (!m_openGLDriver)
     {
         throw std::runtime_error(
             "3D rendering is unavailable with the SDL renderer; select the OpenGL driver.");
+    }
+    if (!m_renderer3D)
+    {
+        int depthBits = 0;
+        if (!SDL_GL_GetAttribute(SDL_GL_DEPTH_SIZE, &depthBits) || depthBits <= 0)
+            throw std::runtime_error("OpenGL 3D rendering requires a depth buffer.");
+        m_renderer3D = std::make_unique<OpenGLRenderer3D>();
     }
     return *m_renderer3D;
 }

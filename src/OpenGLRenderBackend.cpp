@@ -29,12 +29,6 @@ OpenGLRenderBackend::OpenGLRenderBackend(SDL_Window* window)
         throw std::runtime_error("SDL_GL_MakeCurrent failed: " + error);
     }
 
-    int depthBits = 0;
-    if (!SDL_GL_GetAttribute(SDL_GL_DEPTH_SIZE, &depthBits) || depthBits < 24)
-    {
-        throw std::runtime_error("OpenGL 3D rendering requires a depth buffer of at least 24 bits.");
-    }
-
     auto loadOpenGLFunction = [](const char* name) -> void*
     {
         return reinterpret_cast<void*>(SDL_GL_GetProcAddress(name));
@@ -264,47 +258,6 @@ void OpenGLRenderBackend::endFrame()
 {
     m_spriteBatch.flush();
     SDL_GL_SwapWindow(m_window);
-}
-
-void OpenGLRenderBackend::beginPass()
-{
-    if (m_passOpen)
-    {
-        throw std::logic_error("An OpenGL 3D pass is already open.");
-    }
-
-    glGetIntegerv(GL_VIEWPORT, m_savedPassState.viewport);
-    glGetIntegerv(GL_DEPTH_FUNC, &m_savedPassState.depthFunction);
-    glGetBooleanv(GL_DEPTH_WRITEMASK, &m_savedPassState.depthWrite);
-    glGetDoublev(GL_DEPTH_CLEAR_VALUE, &m_savedPassState.clearDepth);
-    m_savedPassState.depthTest = glIsEnabled(GL_DEPTH_TEST);
-
-    glViewport(0, 0, m_width, m_height);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-    glDepthMask(GL_TRUE);
-    glClearDepth(1.0);
-    glClear(GL_DEPTH_BUFFER_BIT);
-    m_passOpen = true;
-}
-
-void OpenGLRenderBackend::endPass()
-{
-    if (!m_passOpen)
-    {
-        throw std::logic_error("No OpenGL 3D pass is open.");
-    }
-
-    glViewport(m_savedPassState.viewport[0], m_savedPassState.viewport[1],
-               m_savedPassState.viewport[2], m_savedPassState.viewport[3]);
-    if (m_savedPassState.depthTest)
-        glEnable(GL_DEPTH_TEST);
-    else
-        glDisable(GL_DEPTH_TEST);
-    glDepthFunc(static_cast<GLenum>(m_savedPassState.depthFunction));
-    glDepthMask(m_savedPassState.depthWrite);
-    glClearDepth(m_savedPassState.clearDepth);
-    m_passOpen = false;
 }
 
 void OpenGLRenderBackend::setWorldView(const RenderView& view)

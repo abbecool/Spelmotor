@@ -46,6 +46,7 @@ if(MOTOR_BUILD_WINDOW)
         src/SDLRenderBackend.cpp
         src/OpenGLGlyphAtlas.cpp
         src/OpenGLRenderBackend.cpp
+        src/render3d/OpenGLRenderer3D.cpp
         src/OpenGLSpriteBatch.cpp
     )
     target_link_libraries(motor PRIVATE
@@ -69,6 +70,8 @@ if(MOTOR_BUILD_TESTS)
     if(MOTOR_BUILD_WINDOW AND MOTOR_BUILD_AUDIO)
         add_executable(motor_renderer3d_tests tests/test_renderer3d.cpp)
         target_link_libraries(motor_renderer3d_tests PRIVATE motor)
+        target_include_directories(motor_renderer3d_tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/include)
         add_test(NAME motor_renderer3d_tests COMMAND motor_renderer3d_tests)
     endif()
 
