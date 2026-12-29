@@ -1,4 +1,5 @@
 #include <motor/Engine.hpp>
+#include "test_require.hpp"
 
 #include <glad/glad.h>
 
@@ -17,16 +18,10 @@ static_assert(requires(motor::Engine& engine) {
 
 namespace
 {
-void require(bool condition, const char* message)
-{
-    if (!condition)
-        throw std::runtime_error(message);
-}
-
 void requireDepthState(bool enabled, GLint function, GLboolean write,
                        GLdouble clearDepth, bool scissor)
 {
-    require((glIsEnabled(GL_DEPTH_TEST) == GL_TRUE) == enabled,
+    test::require((glIsEnabled(GL_DEPTH_TEST) == GL_TRUE) == enabled,
             "3D pass depth-test state mismatch");
     GLint actualFunction = 0;
     GLboolean actualWrite = GL_FALSE;
@@ -34,11 +29,11 @@ void requireDepthState(bool enabled, GLint function, GLboolean write,
     glGetIntegerv(GL_DEPTH_FUNC, &actualFunction);
     glGetBooleanv(GL_DEPTH_WRITEMASK, &actualWrite);
     glGetDoublev(GL_DEPTH_CLEAR_VALUE, &actualClear);
-    require(actualFunction == function, "3D pass depth-function mismatch");
-    require(actualWrite == write, "3D pass depth-write mismatch");
-    require(std::abs(actualClear - clearDepth) < 0.00001,
+    test::require(actualFunction == function, "3D pass depth-function mismatch");
+    test::require(actualWrite == write, "3D pass depth-write mismatch");
+    test::require(std::abs(actualClear - clearDepth) < 0.00001,
             "3D pass clear-depth mismatch");
-    require((glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE) == scissor,
+    test::require((glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE) == scissor,
             "3D pass scissor-state mismatch");
 }
 
@@ -84,7 +79,7 @@ int main()
     pass.beginPass();
     GLint viewportDuring[4]{};
     glGetIntegerv(GL_VIEWPORT, viewportDuring);
-    require(std::equal(std::begin(viewportBefore), std::end(viewportBefore),
+    test::require(std::equal(std::begin(viewportBefore), std::end(viewportBefore),
                        std::begin(viewportDuring)),
             "3D pass changed the drawable viewport");
     requireDepthState(true, GL_LESS, GL_TRUE, 1.0, false);
@@ -92,7 +87,7 @@ int main()
 
     GLint viewportAfter[4]{};
     glGetIntegerv(GL_VIEWPORT, viewportAfter);
-    require(std::equal(std::begin(viewportBefore), std::end(viewportBefore),
+    test::require(std::equal(std::begin(viewportBefore), std::end(viewportBefore),
                        std::begin(viewportAfter)),
             "3D pass did not restore the viewport");
     requireDepthState(true, GL_GREATER, GL_FALSE, 0.37, true);
@@ -102,7 +97,7 @@ int main()
     glViewport(0, 0, 160, 120);
     const auto withoutPass = drawFrame(engine, false);
     const auto withPass = drawFrame(engine, true);
-    require(withoutPass == withPass,
+    test::require(withoutPass == withPass,
             "empty 3D pass changed rendered 2D pixels");
 
     motor::EngineConfig sdlConfig;
@@ -119,5 +114,5 @@ int main()
         rejected = std::string(error.what()).find("select the OpenGL driver") !=
                    std::string::npos;
     }
-    require(rejected, "SDL renderer did not clearly reject 3D access");
+    test::require(rejected, "SDL renderer did not clearly reject 3D access");
 }

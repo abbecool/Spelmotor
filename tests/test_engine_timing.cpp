@@ -1,21 +1,11 @@
 #include <motor/Engine.hpp>
+#include "test_require.hpp"
 
 #include <chrono>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
-
-namespace
-{
-void require(bool condition, const char* message)
-{
-    if (!condition)
-    {
-        throw std::runtime_error(message);
-    }
-}
-}
 
 int main()
 {
@@ -28,7 +18,7 @@ int main()
                               .framerate = 25});
 
         const auto first = engine.deltaSeconds();
-        require(std::isfinite(first) && first >= 0.0f,
+        test::require(std::isfinite(first) && first >= 0.0f,
                 "first delta must be finite and nonnegative");
 
         engine.beginFrame();
@@ -40,7 +30,7 @@ int main()
         const auto independentElapsed =
             duration<float>(steady_clock::now() - independentStart).count();
         const auto measured = engine.deltaSeconds();
-        require(std::abs(measured - independentElapsed) < 0.025f,
+        test::require(std::abs(measured - independentElapsed) < 0.025f,
                 "delta must track elapsed time between frame starts");
         engine.endFrame();
 
@@ -51,7 +41,7 @@ int main()
             engine.endFrame();
             engine.beginFrame();
             const auto actual = duration<float>(steady_clock::now() - frameStart).count();
-            require(std::abs(engine.deltaSeconds() - actual) < 0.025f,
+            test::require(std::abs(engine.deltaSeconds() - actual) < 0.025f,
                     "capped delta must match an independent frame interval");
             engine.endFrame();
         }
