@@ -1,6 +1,7 @@
 #pragma once
 
 #include <motor/math/Vec3.hpp>
+#include <motor/math/Quaternion.hpp>
 
 #include <array>
 #include <cstddef>
@@ -37,6 +38,32 @@ public:
         result(0, 0) = factors.x;
         result(1, 1) = factors.y;
         result(2, 2) = factors.z;
+        return result;
+    }
+
+    static Mat4 rotation(const Quaternion& orientation)
+    {
+        const Quaternion q = orientation.normalized();
+        const float xx = q.x * q.x;
+        const float yy = q.y * q.y;
+        const float zz = q.z * q.z;
+        const float xy = q.x * q.y;
+        const float xz = q.x * q.z;
+        const float yz = q.y * q.z;
+        const float wx = q.w * q.x;
+        const float wy = q.w * q.y;
+        const float wz = q.w * q.z;
+
+        Mat4 result;
+        result(0, 0) = 1.0f - 2.0f * (yy + zz);
+        result(0, 1) = 2.0f * (xy - wz);
+        result(0, 2) = 2.0f * (xz + wy);
+        result(1, 0) = 2.0f * (xy + wz);
+        result(1, 1) = 1.0f - 2.0f * (xx + zz);
+        result(1, 2) = 2.0f * (yz - wx);
+        result(2, 0) = 2.0f * (xz - wy);
+        result(2, 1) = 2.0f * (yz + wx);
+        result(2, 2) = 1.0f - 2.0f * (xx + yy);
         return result;
     }
 

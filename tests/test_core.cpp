@@ -1,5 +1,6 @@
 #include <motor/Camera2D.hpp>
 #include <motor/Components3D.hpp>
+#include <motor/Components.hpp>
 #include <motor/ECS.hpp>
 #include <motor/RandomArray.hpp>
 #include <motor/Vec2.hpp>
@@ -181,6 +182,33 @@ void testMat4()
             "Mat4 multiplication must apply scale before translation");
 }
 
+void testTransform3D()
+{
+    motor::CTransform3D transform;
+    const motor::Vec3 point{1.0f, -3.0f, 2.0f};
+    require(transform.modelMatrix().transformPoint(point) == point,
+            "default CTransform3D must preserve points");
+
+    transform.position = {1.0f, 0.0f, 0.0f};
+    transform.rotation = motor::Quaternion::fromAxisAngleDegrees(
+        {0.0f, 1.0f, 0.0f}, 90.0f);
+    transform.scale = {2.0f, 1.0f, 1.0f};
+    const auto placed = transform.modelMatrix().transformPoint({1.0f, 0.0f, 0.0f});
+    require(std::fabs(placed.x - 1.0f) < 0.0001f &&
+                std::fabs(placed.y) < 0.0001f &&
+                std::fabs(placed.z + 2.0f) < 0.0001f,
+            "CTransform3D must scale, rotate, then translate points");
+
+    motor::ECS<> world;
+    const auto entity = world.addEntity();
+    world.addComponent<motor::CTransform>(entity, motor::Vec2{12.0f, 34.0f});
+    world.addComponent<motor::CTransform3D>(entity, transform);
+    require(world.getComponent<motor::CTransform>(entity).pos == motor::Vec2{12.0f, 34.0f} &&
+                world.getComponent<motor::CTransform3D>(entity).modelMatrix()
+                        .transformPoint({1.0f, 0.0f, 0.0f}) == placed,
+            "2D and 3D transforms must coexist independently on an entity");
+}
+
 void testPrimitiveGeometry()
 {
     const auto requireTrianglesAreValid = [](const motor::Geometry3D& geometry,
@@ -310,6 +338,7 @@ int main()
         testVec3();
         testQuaternionRotation();
         testMat4();
+        testTransform3D();
         testPrimitiveGeometry();
         testRandomArray();
         testSharedMeshHandle();
