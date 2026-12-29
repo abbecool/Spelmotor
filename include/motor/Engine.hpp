@@ -3,6 +3,7 @@
 #include <motor/Audio.hpp>
 #include <motor/RenderBackend.hpp>
 #include <motor/RenderDriver.hpp>
+#include <motor/render3d/Renderer3D.hpp>
 #include <motor/Window.hpp>
 
 #include <chrono>
@@ -32,6 +33,8 @@ class Engine
     Clock::time_point m_lastFpsUpdate = m_frameStart;
     Audio m_audio;
     std::unique_ptr<RenderBackend> m_renderer;
+    std::unique_ptr<Renderer3D> m_renderer3D;
+    bool m_openGLDriver = false;
     int m_framerate;
     std::chrono::nanoseconds m_elapsed{};
     float m_deltaSeconds = 0.0f;
@@ -43,6 +46,7 @@ public:
 
     Window& window() { return m_window; }
     RenderBackend& renderer() { return *m_renderer; }
+    Renderer3D& renderer3D();
     Audio& audio() { return m_audio; }
     int framerate() const { return m_framerate; }
     float deltaSeconds() const { return m_deltaSeconds; }

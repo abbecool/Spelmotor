@@ -46,6 +46,7 @@ if(MOTOR_BUILD_WINDOW)
         src/SDLRenderBackend.cpp
         src/OpenGLGlyphAtlas.cpp
         src/OpenGLRenderBackend.cpp
+        src/render3d/OpenGLRenderer3D.cpp
         src/OpenGLSpriteBatch.cpp
     )
     target_link_libraries(motor PRIVATE
@@ -75,6 +76,14 @@ if(MOTOR_BUILD_TESTS)
     add_executable(motor_engine_timing_tests tests/test_engine_timing.cpp)
     target_link_libraries(motor_engine_timing_tests PRIVATE motor)
     add_test(NAME motor_engine_timing_tests COMMAND motor_engine_timing_tests)
+
+    if(MOTOR_BUILD_WINDOW AND MOTOR_BUILD_AUDIO)
+        add_executable(motor_renderer3d_tests tests/test_renderer3d.cpp)
+        target_link_libraries(motor_renderer3d_tests PRIVATE motor)
+        target_include_directories(motor_renderer3d_tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/include)
+        add_test(NAME motor_renderer3d_tests COMMAND motor_renderer3d_tests)
+    endif()
 
     add_executable(motor_audio_tests tests/audio/test_audio.cpp src/Audio.cpp)
     target_include_directories(motor_audio_tests PRIVATE
