@@ -53,23 +53,8 @@ public:
 
     Mat4 viewMatrix() const
     {
-        const Vec3 right = orientation_.rotate({1.0f, 0.0f, 0.0f});
-        const Vec3 up = orientation_.rotate({0.0f, 1.0f, 0.0f});
-        const Vec3 backward = orientation_.rotate({0.0f, 0.0f, 1.0f});
-        Mat4 view;
-        view(0, 0) = right.x;
-        view(0, 1) = right.y;
-        view(0, 2) = right.z;
-        view(0, 3) = -right.dot(position_);
-        view(1, 0) = up.x;
-        view(1, 1) = up.y;
-        view(1, 2) = up.z;
-        view(1, 3) = -up.dot(position_);
-        view(2, 0) = backward.x;
-        view(2, 1) = backward.y;
-        view(2, 2) = backward.z;
-        view(2, 3) = -backward.dot(position_);
-        return view;
+        return Mat4::rotation(orientation_.inverse()) *
+               Mat4::translation({-position_.x, -position_.y, -position_.z});
     }
 
     Mat4 projectionMatrix(float aspectRatio) const
@@ -90,6 +75,16 @@ public:
                            (nearPlane_ - farPlane_);
         projection(3, 2) = -1.0f;
         return projection;
+    }
+
+    Mat4 projectionMatrix(int width, int height) const
+    {
+        if (width <= 0 || height <= 0)
+        {
+            return Mat4::identity();
+        }
+        return projectionMatrix(static_cast<float>(width) /
+                                static_cast<float>(height));
     }
 
 private:

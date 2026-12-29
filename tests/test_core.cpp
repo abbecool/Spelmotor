@@ -208,6 +208,7 @@ void testTransform3D()
                 world.getComponent<motor::CTransform3D>(entity).modelMatrix()
                         .transformPoint({1.0f, 0.0f, 0.0f}) == placed,
             "2D and 3D transforms must coexist independently on an entity");
+}
 
 void testCamera3DProjection()
 {
@@ -249,6 +250,17 @@ void testCamera3DProjection()
     const auto minimized = camera.projectionMatrix(0.0f);
     require(minimized(0, 0) == 1.0f && minimized(1, 1) == 1.0f,
             "zero viewport aspect must return a safe identity projection");
+    const auto viewport = camera.projectionMatrix(1280, 720);
+    require(std::fabs(viewport(0, 0) * (1280.0f / 720.0f) - viewport(1, 1)) <
+                0.0001f,
+            "viewport projection must derive aspect from actual pixel dimensions");
+    const auto resized = camera.projectionMatrix(720, 1280);
+    require(std::fabs(resized(0, 0) * (720.0f / 1280.0f) - resized(1, 1)) <
+                0.0001f && resized(0, 0) > viewport(0, 0),
+            "resizing the viewport must update horizontal projection scale");
+    require(camera.projectionMatrix(0, 720)(0, 0) == 1.0f &&
+                camera.projectionMatrix(1280, 0)(1, 1) == 1.0f,
+            "zero viewport width or height must return a safe identity projection");
 
     camera.setPerspective(90.0f, 1.0f, 10.0f);
     const auto overridden = camera.projectionMatrix(1.0f);
@@ -258,7 +270,24 @@ void testCamera3DProjection()
                 std::fabs(overridden.transformPoint({0.0f, 0.0f, -10.0f}).z - 1.0f) <
                     0.0001f,
             "Camera3D perspective settings must override field of view and clipping");
-}
+
+    camera.setPosition({4.0f, -2.0f, 7.0f});
+    const auto translatedView = camera.viewMatrix();
+    const auto translatedOrigin = translatedView.transformPoint({4.0f, -2.0f, 7.0f});
+    require(std::fabs(translatedOrigin.x) < 0.0001f &&
+                std::fabs(translatedOrigin.y) < 0.0001f &&
+                std::fabs(translatedOrigin.z) < 0.0001f,
+            "camera view must translate its position to the origin");
+
+    camera.setPosition({0.0f, 0.0f, 0.0f});
+    camera.setOrientation(motor::Quaternion::fromAxisAngleDegrees(
+        {0.0f, 1.0f, 0.0f}, 90.0f));
+    const auto orientedView = camera.viewMatrix();
+    const auto forwardPoint = orientedView.transformPoint({-2.0f, 0.0f, 0.0f});
+    require(std::fabs(forwardPoint.x) < 0.0001f &&
+                std::fabs(forwardPoint.y) < 0.0001f &&
+                std::fabs(forwardPoint.z + 2.0f) < 0.0001f,
+            "camera view must rotate by the inverse explicit orientation");
 }
 
 void testPrimitiveGeometry()
