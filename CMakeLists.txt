@@ -72,6 +72,12 @@ if(MOTOR_BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/audio/fakes)
     target_compile_features(motor_audio_tests PRIVATE cxx_std_20)
     add_test(NAME motor_audio_tests COMMAND motor_audio_tests)
+
+    if(MOTOR_BUILD_WINDOW)
+        add_executable(motor_window_tests tests/test_window.cpp)
+        target_link_libraries(motor_window_tests PRIVATE motor)
+        add_test(NAME motor_window_tests COMMAND motor_window_tests)
+    endif()
 endif()
 
 if(MOTOR_BUILD_EXAMPLE)
