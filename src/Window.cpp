@@ -24,7 +24,9 @@ std::optional<InputCode> inputCodeFromKey(SDL_Keycode key)
     case SDLK_I: return InputCode::I;
     case SDLK_L: return InputCode::L;
     case SDLK_E: return InputCode::E;
+    case SDLK_SPACE: return InputCode::Space;
     case SDLK_LSHIFT: return InputCode::LeftShift;
+    case SDLK_RSHIFT: return InputCode::RightShift;
     case SDLK_LCTRL: return InputCode::LeftCtrl;
     case SDLK_ESCAPE: return InputCode::Escape;
     case SDLK_U: return InputCode::U;
@@ -127,6 +129,27 @@ bool Window::isFullscreen() const
     return (SDL_GetWindowFlags(m_handle.get()) & SDL_WINDOW_FULLSCREEN) != 0;
 }
 
+void Window::setMouseCapture(bool captured)
+{
+    if (captured == m_mouseCaptured)
+    {
+        return;
+    }
+    if (!SDL_SetWindowRelativeMouseMode(m_handle.get(), captured))
+    {
+        throw std::runtime_error(std::string("Mouse capture change failed: ") + SDL_GetError());
+    }
+    m_mouseCaptured = captured;
+    // Relative motion accumulated before the mode transition must not affect
+    // the first turn after capture or after returning to pointer interaction.
+    SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION);
+}
+
+bool Window::isMouseCaptured() const
+{
+    return m_mouseCaptured;
+}
+
 std::optional<InputEvent> Window::pollEvent()
 {
     using Type = InputEvent::Type;
@@ -137,6 +160,9 @@ std::optional<InputEvent> Window::pollEvent()
         {
         case SDL_EVENT_QUIT:
             return InputEvent{Type::Quit};
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            setMouseCapture(false);
+            return InputEvent{Type::FocusLost};
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP:
             if (auto code = inputCodeFromKey(event.key.key))
@@ -155,7 +181,10 @@ std::optional<InputEvent> Window::pollEvent()
             }
             break;
         case SDL_EVENT_MOUSE_MOTION:
-            return InputEvent{Type::PointerMove, {}, event.motion.x, event.motion.y};
+            return m_mouseCaptured
+                       ? InputEvent{Type::RelativePointerMove, {}, event.motion.xrel,
+                                    event.motion.yrel}
+                       : InputEvent{Type::PointerMove, {}, event.motion.x, event.motion.y};
         case SDL_EVENT_MOUSE_WHEEL:
             return InputEvent{Type::Wheel, InputCode::MouseWheel, event.wheel.x,
                               event.wheel.y, event.wheel.integer_y};

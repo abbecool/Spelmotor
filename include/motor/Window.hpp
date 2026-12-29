@@ -15,9 +15,19 @@ struct DisplaySize
 
 struct InputEvent
 {
-    enum class Type { Press, Release, PointerMove, Wheel, Quit };
+    enum class Type
+    {
+        Press,
+        Release,
+        PointerMove,
+        RelativePointerMove,
+        Wheel,
+        FocusLost,
+        Quit
+    };
     Type type;
     InputCode code{};
+    // PointerMove uses window-local coordinates; RelativePointerMove uses deltas.
     float x = 0, y = 0;
     int scroll = 0;
 };
@@ -32,6 +42,7 @@ class Window
     };
     VideoSession m_video;
     std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> m_handle;
+    bool m_mouseCaptured = false;
 
 public:
     enum class Graphics { Default, OpenGL };
@@ -45,6 +56,8 @@ public:
     void setWindowSize(int width, int height);
     void setFullscreen(bool enabled);
     bool isFullscreen() const;
+    void setMouseCapture(bool captured);
+    bool isMouseCaptured() const;
     std::optional<InputEvent> pollEvent();
     void setIcon(const char* path);
     void setPosition(int x, int y);
