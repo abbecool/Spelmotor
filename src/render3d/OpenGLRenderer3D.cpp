@@ -11,6 +11,17 @@ namespace motor
 {
 namespace
 {
+template <typename GetObjectiv, typename GetInfoLog>
+std::string getObjectInfoLog(GLuint object, GLenum lengthQuery,
+                             GetObjectiv getObjectiv, GetInfoLog getInfoLog)
+{
+    GLint length = 0;
+    getObjectiv(object, lengthQuery, &length);
+    std::string log(static_cast<std::size_t>(length > 1 ? length : 1), '\0');
+    getInfoLog(object, length, nullptr, log.data());
+    return log;
+}
+
 GLuint compileShader(GLenum type, const char* source)
 {
     const GLuint shader = glCreateShader(type);
@@ -20,10 +31,8 @@ GLuint compileShader(GLenum type, const char* source)
     glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
     if (success == GL_FALSE)
     {
-        GLint length = 0;
-        glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &length);
-        std::string log(static_cast<std::size_t>(length > 1 ? length : 1), '\0');
-        glGetShaderInfoLog(shader, length, nullptr, log.data());
+        const std::string log = getObjectInfoLog(shader, GL_INFO_LOG_LENGTH,
+                                                 glGetShaderiv, glGetShaderInfoLog);
         glDeleteShader(shader);
         throw std::runtime_error("Renderer3D shader compilation failed: " + log);
     }
@@ -87,10 +96,8 @@ void OpenGLRenderer3D::ensureProgram()
         glGetProgramiv(m_program, GL_LINK_STATUS, &success);
         if (success == GL_FALSE)
         {
-            GLint length = 0;
-            glGetProgramiv(m_program, GL_INFO_LOG_LENGTH, &length);
-            std::string log(static_cast<std::size_t>(length > 1 ? length : 1), '\0');
-            glGetProgramInfoLog(m_program, length, nullptr, log.data());
+            const std::string log = getObjectInfoLog(m_program, GL_INFO_LOG_LENGTH,
+                                                     glGetProgramiv, glGetProgramInfoLog);
             glDeleteProgram(m_program);
             m_program = 0;
             throw std::runtime_error("Renderer3D shader link failed: " + log);
