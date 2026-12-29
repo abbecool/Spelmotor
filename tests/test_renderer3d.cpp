@@ -21,23 +21,40 @@ static_assert(requires(motor::Engine& engine) {
 
 namespace
 {
-void requireDepthState(bool enabled, GLint function, GLboolean write,
-                       GLdouble clearDepth, bool scissor)
+void requirePassState(const std::string& scenario, bool enabled, GLint function,
+                      GLboolean write, GLdouble clearDepth, bool scissor,
+                      bool cull, bool blend)
 {
-    test::require((glIsEnabled(GL_DEPTH_TEST) == GL_TRUE) == enabled,
-            "3D pass depth-test state mismatch");
+    const auto require = [&scenario](bool condition, const char* state) {
+        if (!condition)
+            throw std::runtime_error(scenario + ": " + state);
+    };
+    require((glIsEnabled(GL_DEPTH_TEST) == GL_TRUE) == enabled,
+            "depth-test state mismatch");
     GLint actualFunction = 0;
     GLboolean actualWrite = GL_FALSE;
     GLdouble actualClear = 0;
     glGetIntegerv(GL_DEPTH_FUNC, &actualFunction);
     glGetBooleanv(GL_DEPTH_WRITEMASK, &actualWrite);
     glGetDoublev(GL_DEPTH_CLEAR_VALUE, &actualClear);
-    test::require(actualFunction == function, "3D pass depth-function mismatch");
-    test::require(actualWrite == write, "3D pass depth-write mismatch");
-    test::require(std::abs(actualClear - clearDepth) < 0.00001,
-            "3D pass clear-depth mismatch");
-    test::require((glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE) == scissor,
-            "3D pass scissor-state mismatch");
+    require(actualFunction == function, "depth-function mismatch");
+    require(actualWrite == write, "depth-write mismatch");
+    require(std::abs(actualClear - clearDepth) < 0.00001,
+            "clear-depth mismatch");
+    require((glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE) == scissor,
+            "scissor-state mismatch");
+    require((glIsEnabled(GL_CULL_FACE) == GL_TRUE) == cull,
+            "cull-state mismatch");
+    require((glIsEnabled(GL_BLEND) == GL_TRUE) == blend,
+            "blend-state mismatch");
+}
+
+void requireViewport(const GLint (&expected)[4], const std::string& scenario)
+{
+    GLint actual[4]{};
+    glGetIntegerv(GL_VIEWPORT, actual);
+    if (!std::equal(std::begin(expected), std::end(expected), std::begin(actual)))
+        throw std::runtime_error(scenario);
 }
 
 struct Image
@@ -97,6 +114,45 @@ Image drawBoxes(motor::Engine& engine,
         {0.0f, 1.0f, 0.0f}, 28.0f);
     renderer.draw(box, transform);
     renderer.endPass();
+    const auto [width, height] = drawableSize();
+    auto image = readPixels(width, height, GL_BACK);
+    engine.endFrame();
+    return image;
+}
+
+Image drawOverlappingBoxes(motor::Engine& engine, motor::Renderer3D& renderer,
+                           motor::MeshHandle box, const motor::Camera3D& camera,
+                           bool nearFirst, bool overlay)
+{
+    renderer.setCamera(camera);
+    engine.beginFrame({17, 29, 43, 255});
+    renderer.beginPass();
+    motor::CTransform3D nearBox;
+    nearBox.position = {0.0f, 0.0f, -2.0f};
+    nearBox.scale = {0.8f, 0.8f, 0.8f};
+    nearBox.rotation = motor::Quaternion::fromAxisAngleDegrees(
+        {0.0f, 1.0f, 0.0f}, 180.0f);
+    motor::CTransform3D farBox;
+    farBox.position = {0.0f, 0.0f, -4.0f};
+    farBox.scale = {2.0f, 2.0f, 2.0f};
+    if (nearFirst)
+    {
+        renderer.draw(box, nearBox);
+        renderer.draw(box, farBox);
+    }
+    else
+    {
+        renderer.draw(box, farBox);
+        renderer.draw(box, nearBox);
+    }
+    renderer.endPass();
+    if (overlay)
+    {
+        engine.renderer().fillRect({68, 48, 24, 24}, {240, 40, 210, 255});
+        // Switching render space flushes the screen-space overlay before swap.
+        engine.renderer().fillWorldRect({0.0f, 0.0f, 0.01f, 0.01f},
+                                        {0, 0, 0, 0});
+    }
     const auto [width, height] = drawableSize();
     auto image = readPixels(width, height, GL_BACK);
     engine.endFrame();
@@ -201,6 +257,31 @@ int main()
                   "moving Camera3D did not shift the rendered box bounds");
 
     camera.setPosition({});
+    const auto nearFirst = drawOverlappingBoxes(engine, pass, box, camera, true, false);
+    const auto farFirst = drawOverlappingBoxes(engine, pass, box, camera, false, false);
+    const auto overlaid = drawOverlappingBoxes(engine, pass, box, camera, false, true);
+    constexpr Rgb overlayColor{240, 40, 210};
+    const auto center = static_cast<std::size_t>((nearFirst.height / 2 * nearFirst.width +
+                                                  nearFirst.width / 2) * 4);
+    test::require(matches(nearFirst.pixels.data() + center, {220, 70, 70}),
+                  "near red surface did not hide the far green surface when drawn first");
+    test::require(matches(farFirst.pixels.data() + center, {220, 70, 70}),
+                  "near red surface did not hide the far green surface when drawn last");
+    test::require(countColor(overlaid, overlayColor) > 100,
+                  "2D overlay was not visible over the depth-tested world");
+    test::require(matches(overlaid.pixels.data() + center, overlayColor),
+                  "2D overlay did not cover the center of the near surface");
+    camera.setPosition({0.8f, 0.0f, 0.0f});
+    const auto cameraMovedAfterOverlap = drawOverlappingBoxes(
+        engine, pass, box, camera, false, false);
+    const auto movedCenter = static_cast<std::size_t>(
+        (cameraMovedAfterOverlap.height / 2 * cameraMovedAfterOverlap.width +
+         cameraMovedAfterOverlap.width / 2) * 4);
+    test::require(matches(cameraMovedAfterOverlap.pixels.data() + movedCenter,
+                          {70, 180, 90}),
+                  "depth buffer was not cleared after moving Camera3D between frames");
+
+    camera.setPosition({});
     engine.window().setWindowSize(320, 160);
     test::require(SDL_SyncWindow(SDL_GL_GetCurrentWindow()),
                   "SDL could not synchronize the resized drawable");
@@ -232,23 +313,41 @@ int main()
     glGetIntegerv(GL_VIEWPORT, viewportBefore);
 
     pass.beginPass();
-    GLint viewportDuring[4]{};
-    glGetIntegerv(GL_VIEWPORT, viewportDuring);
-    test::require(std::equal(std::begin(viewportBefore), std::end(viewportBefore),
-                       std::begin(viewportDuring)),
-            "3D pass changed the drawable viewport");
-    requireDepthState(true, GL_LESS, GL_TRUE, 1.0, false);
+    requireViewport(viewportBefore, "3D pass changed the drawable viewport while entering");
+    requirePassState("3D pass while active", true, GL_LESS, GL_TRUE, 1.0,
+                     false, false, true);
     pass.endPass();
 
-    GLint viewportAfter[4]{};
-    glGetIntegerv(GL_VIEWPORT, viewportAfter);
-    test::require(std::equal(std::begin(viewportBefore), std::end(viewportBefore),
-                       std::begin(viewportAfter)),
-            "3D pass did not restore the viewport");
-    requireDepthState(true, GL_GREATER, GL_FALSE, 0.37, true);
+    requireViewport(viewportBefore, "3D pass did not restore the viewport");
+    requirePassState("3D pass restored prior state", true, GL_GREATER, GL_FALSE,
+                     0.37, true, false, true);
 
-    glDisable(GL_SCISSOR_TEST);
+    glViewport(11, 13, 79, 61);
     glDisable(GL_DEPTH_TEST);
+    glDepthFunc(GL_ALWAYS);
+    glDepthMask(GL_FALSE);
+    glClearDepth(0.61);
+    glDisable(GL_SCISSOR_TEST);
+    glEnable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glGetIntegerv(GL_VIEWPORT, viewportBefore);
+    pass.beginPass();
+    requireViewport(viewportBefore,
+                    "3D pass changed the viewport while entering from disabled depth testing");
+    requirePassState("3D pass active from disabled depth testing", true,
+                     GL_LESS, GL_TRUE, 1.0, false, false, false);
+    pass.endPass();
+    requireViewport(viewportBefore,
+                    "3D pass did not restore the viewport after disabled depth testing");
+    requirePassState("3D pass restored disabled depth-testing state", false,
+                     GL_ALWAYS, GL_FALSE, 0.61, false, true, false);
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glClearDepth(1.0);
     const auto [drawableWidth, drawableHeight] = drawableSize();
     glViewport(0, 0, drawableWidth, drawableHeight);
     const auto withoutPass = drawFrame(engine, false);
