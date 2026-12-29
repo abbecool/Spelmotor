@@ -46,6 +46,8 @@ enum class InputCode : std::uint16_t
     Delete,
     MouseLeft,
     MouseRight,
-    MouseWheel
+    MouseWheel,
+    Space,
+    RightShift
 };
 } // namespace motor
