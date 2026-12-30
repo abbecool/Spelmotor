@@ -1,6 +1,7 @@
 #include <motor/Engine.hpp>
 #include <motor/Camera3D.hpp>
 #include <motor/Components3D.hpp>
+#include <motor/render3d/Geometry3D.hpp>
 #include "test_require.hpp"
 #include "test_framebuffer.hpp"
 
@@ -11,8 +12,10 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 static_assert(requires(motor::Engine& engine) {
@@ -241,6 +244,83 @@ int main()
     auto& pass = engine.renderer3D();
 
     const auto box = pass.createBox();
+    const auto expectInvalidMesh = [&pass](const motor::Geometry3D& geometry,
+                                           const char* expected) {
+        bool rejectedGeometry = false;
+        try { (void)pass.createMesh(geometry); }
+        catch (const std::invalid_argument& error) {
+            rejectedGeometry = std::string(error.what()).find(expected) != std::string::npos;
+        }
+        test::require(rejectedGeometry, "invalid mesh was not rejected descriptively");
+    };
+    expectInvalidMesh({}, "at least one vertex");    motor::Geometry3D noIndices;
+    noIndices.vertices.push_back({{0.0f, 0.0f, 0.0f}, {255, 255, 255, 255}});
+    expectInvalidMesh(noIndices, "at least one index");
+    motor::Geometry3D malformed;
+    malformed.vertices.push_back({{0.0f, 0.0f, 0.0f}, {255, 255, 255, 255}});
+    malformed.indices = {0, 0};
+    expectInvalidMesh(malformed, "complete triangles");
+    malformed.indices = {0, 1, 0};
+    expectInvalidMesh(malformed, "missing vertex");
+    malformed.vertices[0].position.x = std::numeric_limits<float>::infinity();
+    malformed.indices = {0, 0, 0};
+    expectInvalidMesh(malformed, "non-finite");    bool protectedPrimitiveRejected = false;
+    try { pass.releaseMesh(pass.createBox()); }
+    catch (const std::invalid_argument&) { protectedPrimitiveRejected = true; }
+    test::require(protectedPrimitiveRejected, "cached primitive was released");    bool passCreationRejected = false;
+    pass.beginPass();
+    try { (void)pass.createMesh(motor::Geometry3D{{{{0.0f, 0.0f, 0.0f}, {255, 255, 255, 255}}}, {0, 0, 0}}); }
+    catch (const std::logic_error&) { passCreationRejected = true; }
+    pass.endPass();
+    test::require(passCreationRejected, "custom mesh creation inside a 3D pass was accepted");
+    bool wrongThreadRejected = false;
+    std::thread worker([&] {
+        try { (void)pass.createMesh(motor::Geometry3D{{{{0.0f, 0.0f, 0.0f}, {255, 255, 255, 255}}}, {0, 0, 0}}); }
+        catch (const std::logic_error&) { wrongThreadRejected = true; }
+    });
+    worker.join();
+    test::require(wrongThreadRejected, "custom mesh creation on another thread was accepted");
+    motor::Geometry3D custom;
+    custom.vertices.resize(65537, {{100.0f, 100.0f, 100.0f}, {12, 210, 80, 255}});
+    custom.vertices[65534] = {{-0.8f, -0.8f, -3.0f}, {12, 210, 80, 255}};
+    custom.vertices[65535] = {{0.8f, -0.8f, -3.0f}, {12, 210, 80, 255}};
+    custom.vertices[65536] = {{0.0f, 0.8f, -3.0f}, {12, 210, 80, 255}};
+    custom.indices = {65534, 65535, 65536};
+    const auto customMesh = pass.createMesh(custom);
+    custom.vertices.clear();
+    custom.indices.clear();
+    pass.setCamera(motor::Camera3D{});
+    engine.beginFrame({17, 29, 43, 255});
+    pass.beginPass();
+    pass.draw(customMesh, motor::Mat4::identity());
+    pass.endPass();
+    const auto [customWidth, customHeight] = drawableSize();
+    const auto customImage = readPixels(customWidth, customHeight, GL_BACK);
+    engine.endFrame();
+    test::require(countColor(customImage, {12, 210, 80}) > 100,
+                  "custom mesh did not draw after CPU arrays were discarded with 32-bit indices");
+    const auto sharedCustomMesh = pass.createMesh(motor::Geometry3D{
+        {{{-0.5f, -0.5f, -3.0f}, {210, 40, 100, 255}},
+         {{0.5f, -0.5f, -3.0f}, {210, 40, 100, 255}},
+         {{0.0f, 0.5f, -3.0f}, {210, 40, 100, 255}}}, {0, 1, 2}});
+    engine.beginFrame({17, 29, 43, 255});
+    pass.beginPass();
+    pass.draw(sharedCustomMesh, motor::Mat4::translation({-0.5f, 0.0f, 0.0f}));
+    pass.draw(sharedCustomMesh, motor::Mat4::translation({0.5f, 0.0f, 0.0f}));
+    pass.endPass();
+    engine.endFrame();
+    pass.releaseMesh(sharedCustomMesh);
+    bool staleRejected = false;
+    pass.beginPass();
+    try { pass.draw(sharedCustomMesh, motor::Mat4::identity()); }
+    catch (const std::invalid_argument&) { staleRejected = true; }
+    pass.endPass();
+    test::require(staleRejected, "released custom mesh remained drawable");    const auto afterRelease = pass.createMesh(motor::Geometry3D{
+        {{{-0.5f, -0.5f, -3.0f}, {210, 40, 100, 255}},
+         {{0.5f, -0.5f, -3.0f}, {210, 40, 100, 255}},
+         {{0.0f, 0.5f, -3.0f}, {210, 40, 100, 255}}}, {0, 1, 2}});
+    test::require(afterRelease.value != sharedCustomMesh.value, "released mesh identifier was reused");
+    pass.releaseMesh(afterRelease);
     motor::Camera3D camera;
     const auto twoBoxes = drawBoxes(engine, pass, box, camera);
     constexpr Rgb green{70, 180, 90};
