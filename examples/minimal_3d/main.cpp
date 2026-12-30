@@ -51,6 +51,9 @@ int main(int argc, char** argv)
     example3d::populateWorld(world, box, plane);
 
     example3d::SpectatorControls spectator;
+    float fpsElapsed = 0.0f;
+    int fpsFrames = 0;
+    int gameFps = 0;
     bool running = true;
     while (running)
     {
@@ -75,6 +78,17 @@ int main(int argc, char** argv)
             drawableSize = currentSize;
         }
         spectator.update(game.deltaSeconds());
+        if (game.deltaSeconds() > 0.0f)
+        {
+            fpsElapsed += game.deltaSeconds();
+            ++fpsFrames;
+            if (fpsElapsed >= 1.0f)
+            {
+                gameFps = static_cast<int>(fpsFrames / fpsElapsed);
+                fpsElapsed = 0.0f;
+                fpsFrames = 0;
+            }
+        }
         renderer.beginPass();
         renderer.setCamera(spectator.camera());
         motor::submitWorld3D(world, renderer);
@@ -92,8 +106,8 @@ int main(int argc, char** argv)
             hud.drawText({"Space/Shift: rise/descend    Mouse: look    Esc: release",
                           hudFontName, {20.0f, 78.0f, 492.0f, 22.0f},
                           {255, 255, 255, 255}});
-            game.endFrame([&hud, hudFontName](int fps) {
-                hud.drawText({"FPS: " + std::to_string(fps), hudFontName,
+            game.endFrame([&hud, hudFontName, &gameFps](int) {
+                hud.drawText({"FPS: " + std::to_string(gameFps), hudFontName,
                               {20.0f, 108.0f, 120.0f, 22.0f},
                               {255, 255, 255, 255}});
             });

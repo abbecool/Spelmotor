@@ -17,11 +17,11 @@ int main()
                               .height = 64,
                               .framerate = 25});
 
-        const auto first = engine.deltaSeconds();
-        test::require(std::isfinite(first) && first >= 0.0f,
-                "first delta must be finite and nonnegative");
-
+        std::this_thread::sleep_for(milliseconds(50));
         engine.beginFrame();
+        const auto first = engine.deltaSeconds();
+        test::require(first == 0.0f,
+                "first delta must be zero so setup time is excluded");
         engine.endFrame();
         engine.beginFrame();
         const auto independentStart = steady_clock::now();

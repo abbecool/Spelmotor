@@ -18,12 +18,7 @@ public:
     {
         using Type = motor::InputEvent::Type;
         if (event.type == Type::FocusLost)
-        {
-            held_.clear();
-            const bool wasCaptured = captured_;
-            captured_ = false;
-            return wasCaptured;
-        }
+            return release();
         if (event.type == Type::Press)
         {
             if (event.code == motor::InputCode::MouseLeft)
@@ -33,12 +28,7 @@ public:
                 return changed;
             }
             if (event.code == motor::InputCode::Escape)
-            {
-                held_.clear();
-                const bool wasCaptured = captured_;
-                captured_ = false;
-                return wasCaptured;
-            }
+                return release();
             held_.insert(event.code);
         }
         else if (event.type == Type::Release)
@@ -88,6 +78,14 @@ public:
     bool captured() const { return captured_; }
 
 private:
+    bool release()
+    {
+        held_.clear();
+        const bool wasCaptured = captured_;
+        captured_ = false;
+        return wasCaptured;
+    }
+
     bool held(motor::InputCode code) const { return held_.contains(code); }
     motor::Quaternion yawRotation() const
     {

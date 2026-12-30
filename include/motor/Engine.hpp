@@ -35,6 +35,7 @@ class Engine
     std::unique_ptr<RenderBackend> m_renderer;
     std::unique_ptr<Renderer3D> m_renderer3D;
     bool m_openGLDriver = false;
+    bool m_hasBegunFrame = false;
     int m_framerate;
     std::chrono::nanoseconds m_elapsed{};
     float m_deltaSeconds = 0.0f;
