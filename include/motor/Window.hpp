@@ -20,10 +20,10 @@ struct InputEvent
         Press,
         Release,
         PointerMove,
-        RelativePointerMove,
         Wheel,
-        FocusLost,
-        Quit
+        Quit,
+        RelativePointerMove,
+        FocusLost
     };
     Type type;
     InputCode code{};

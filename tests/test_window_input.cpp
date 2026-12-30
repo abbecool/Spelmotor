@@ -8,6 +8,15 @@
 
 namespace
 {
+void testInputEventTypeValuesStayCompatible()
+{
+    using Type = motor::InputEvent::Type;
+    test::require(static_cast<int>(Type::Wheel) == 3,
+                  "Wheel input event value changed from its public compatibility value");
+    test::require(static_cast<int>(Type::Quit) == 4,
+                  "Quit input event value changed from its public compatibility value");
+}
+
 void pushKey(SDL_Keycode key, bool down)
 {
     SDL_Event event{};
@@ -97,6 +106,7 @@ int main()
 {
     try
     {
+        testInputEventTypeValuesStayCompatible();
         testVerticalMovementKeys();
         testExistingBindingStillWorks();
     }
