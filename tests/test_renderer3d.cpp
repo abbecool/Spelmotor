@@ -244,6 +244,31 @@ int main()
     auto& pass = engine.renderer3D();
 
     const auto box = pass.createBox();
+    const auto plane = pass.createPlane();
+    engine.beginFrame({17, 29, 43, 255});
+    engine.renderer().fillRect({0, 0, 4, 4}, {255, 0, 0, 255});
+    pass.beginPass();
+    pass.draw(box, motor::Mat4::identity());
+    pass.draw(box, motor::Mat4::identity());
+    pass.endPass();
+    pass.beginPass();
+    pass.draw(plane, motor::Mat4::identity());
+    bool rejectedMesh = false;
+    try { pass.draw(motor::MeshHandle{9999}, motor::Mat4::identity()); }
+    catch (const std::invalid_argument&) { rejectedMesh = true; }
+    pass.endPass();
+    const auto stats = pass.stats();
+    test::require(rejectedMesh, "unknown mesh draw must be rejected");
+    test::require(stats.drawCalls == 3 && stats.submittedIndices == 78 &&
+                      stats.triangles == 26,
+                  "3D statistics must accumulate successful box and plane draws across passes, excluding 2D and rejected draws");
+    engine.endFrame();
+
+    engine.beginFrame({17, 29, 43, 255});
+    test::require(pass.stats().drawCalls == 0 && pass.stats().submittedIndices == 0 &&
+                      pass.stats().triangles == 0,
+                  "3D statistics must reset at the next frame boundary");
+    engine.endFrame();
     const auto expectInvalidMesh = [&pass](const motor::Geometry3D& geometry,
                                            const char* expected) {
         bool rejectedGeometry = false;
@@ -253,7 +278,8 @@ int main()
         }
         test::require(rejectedGeometry, "invalid mesh was not rejected descriptively");
     };
-    expectInvalidMesh({}, "at least one vertex");    motor::Geometry3D noIndices;
+    expectInvalidMesh({}, "at least one vertex");
+    motor::Geometry3D noIndices;
     noIndices.vertices.push_back({{0.0f, 0.0f, 0.0f}, {255, 255, 255, 255}});
     expectInvalidMesh(noIndices, "at least one index");
     motor::Geometry3D malformed;
