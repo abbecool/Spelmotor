@@ -4,6 +4,10 @@ motor is a C++20 engine library. The directory can be built on its own or
 included by a Game with `add_subdirectory`; the consuming Game owns `main()`
 and decides how its loop updates input, simulation and drawing.
 
+See the [Fållnäs plan](docs/fallnas.md) for how a future independent Game
+can use the terrain support. The engine/Game boundary is described in
+[ADR 0004](docs/adr/0004-separate-terrain-geometry-from-game-content.md).
+
 ## Prerequisites
 
 Use CMake 3.15 or newer and a C++20 compiler. The windowed example and the

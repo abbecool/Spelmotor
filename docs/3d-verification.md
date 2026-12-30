@@ -1,5 +1,10 @@
 # First playable verification
 
+This file preserves the first-playable milestone's revision-specific
+evidence. The later terrain compatibility run and its coverage limits are in
+[`terrain-compatibility.md`](terrain-compatibility.md); the terrain workflow
+is in [`terrain-integration.md`](terrain-integration.md).
+
 The post-review motor candidate was `f202aa6c46f80c709810cfdd4202ffc36bb3ce02`.
 The isolated Heaven-Hell build used that revision. The original milestone
 checks used `b103922`.
