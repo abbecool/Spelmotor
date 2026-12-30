@@ -17,7 +17,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
+#include <vector>
 
 namespace
 {
@@ -341,6 +343,65 @@ void testViewFrustum3D()
             "rotated nonuniformly scaled boxes must produce conservative world bounds");
 }
 
+void testHeightfieldGeometry()
+{
+    const motor::Heightfield flat{2, 2, {0.0f, 0.0f, 0.0f, 0.0f}, 2.0f};
+    const auto geometry = motor::makeHeightfieldGeometry(flat);
+    require(geometry.vertices.size() == 4 && geometry.indices.size() == 6,
+            "a 2 by 2 Heightfield must create four shared vertices and two triangles");
+    require(geometry.vertices[0].position == motor::Vec3{0.0f, 0.0f, 0.0f} &&
+                geometry.vertices[1].position == motor::Vec3{2.0f, 0.0f, 0.0f} &&
+                geometry.vertices[2].position == motor::Vec3{0.0f, 0.0f, 2.0f},
+            "Heightfield samples must start at XZ zero and advance columns X and rows Z");
+    require(geometry.indices == std::vector<std::uint32_t>{0, 2, 3, 0, 3, 1},
+            "Heightfield cells must use the consistent upward diagonal");
+    for (const auto& vertex : geometry.vertices)
+    {
+        require(vertex.color.r == 255 && vertex.color.g == 255 &&
+                    vertex.color.b == 255 && vertex.color.a == 255,
+                "Heightfield vertices must start white for Game colouring");
+    }
+
+    const motor::Heightfield rectangular{3, 2, {0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f}, 1.5f};
+    const auto rectangleGeometry = motor::makeHeightfieldGeometry(rectangular);
+    require(rectangleGeometry.vertices.size() == 6 && rectangleGeometry.indices.size() == 12 &&
+                rectangleGeometry.vertices[5].position == motor::Vec3{3.0f, 5.0f, 1.5f},
+            "rectangular Heightfields must retain row-major sample positions and cell counts");
+
+    const motor::Heightfield slope{2, 2, {1.0f, 2.0f, 3.0f, 4.0f}, 0.5f};
+    const auto sloped = motor::makeHeightfieldGeometry(slope);
+    require(sloped.vertices[3].position == motor::Vec3{0.5f, 4.0f, 0.5f} &&
+                slope.elevations == std::vector<float>{1.0f, 2.0f, 3.0f, 4.0f},
+            "Heightfield geometry must preserve elevations and source samples");
+    for (std::size_t triangle = 0; triangle < sloped.indices.size(); triangle += 3)
+    {
+        const auto& a = sloped.vertices[sloped.indices[triangle]].position;
+        const auto& b = sloped.vertices[sloped.indices[triangle + 1]].position;
+        const auto& c = sloped.vertices[sloped.indices[triangle + 2]].position;
+        require((b - a).cross(c - a).y > 0.0f,
+                "Heightfield triangles must face upward on a slope");
+    }
+
+    const auto rejects = [](motor::Heightfield field) {
+        try { (void)motor::makeHeightfieldGeometry(field); }
+        catch (const std::invalid_argument&) { return true; }
+        catch (const std::length_error&) { return true; }
+        return false;
+    };
+    require(rejects({1, 2, {0.0f, 0.0f}, 1.0f}),
+            "Heightfield must reject fewer than two samples per axis");
+    require(rejects({2, 2, {0.0f, 0.0f, 0.0f}, 1.0f}),
+            "Heightfield must reject a sample count mismatch");
+    require(rejects({2, 2, {0.0f, 0.0f, 0.0f, 0.0f}, 0.0f}),
+            "Heightfield must reject non-positive spacing");
+    require(rejects({3, 2, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+                     std::numeric_limits<float>::max()}),
+            "Heightfield must reject positions that overflow finite coordinates");
+    require(rejects({2, 2, {0.0f, 0.0f, std::numeric_limits<float>::infinity(), 0.0f}, 1.0f}),
+            "Heightfield must reject non-finite elevations");
+    require(rejects({std::numeric_limits<std::size_t>::max(), 2, {}, 1.0f}),
+            "Heightfield must reject sample dimension overflow");
+}
 void testPrimitiveGeometry()
 {
     const auto requireTrianglesAreValid = [](const motor::Geometry3D& geometry,
@@ -615,6 +676,7 @@ int main()
         testCamera3DProjection();
         testViewFrustum3D();
         testPrimitiveGeometry();
+        testHeightfieldGeometry();
         testRandomArray();
         testSharedMeshHandle();
         testWorld3DSubmission();
