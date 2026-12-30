@@ -167,7 +167,12 @@ each scene. Adding the expected `beginFrame`/`endFrame` boundaries made the
 public count checks pass. Both `--smoke --no-font` and the font-enabled
 `--smoke` path passed on Windows with OpenGL 3.3. The latter used a temporary
 system TTF in the ignored build output directory; no font was added to the
-repository. The complete configured CTest suite passed 8/8.
+repository. Shutdown is shared with the interactive quit path and releases any
+resident terrain Meshes. It leaves the cached box and plane to Renderer3D
+destruction because `releaseMesh` rejects those protected handles. The smoke
+keeps terrain resident while invoking this cleanup, then exits normally. The
+renderer integration test also checks that release attempts for both protected
+primitives are rejected. The complete configured CTest suite passed 8/8.
 
 ## Launch and remaining gaps
 
