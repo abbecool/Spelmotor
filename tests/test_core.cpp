@@ -10,6 +10,7 @@
 #include <motor/math/Mat4.hpp>
 #include <motor/render3d/Geometry3D.hpp>
 #include <motor/render3d/WorldSubmission3D.hpp>
+#include <motor/ViewFrustum3D.hpp>
 #include "../examples/minimal_3d/Spectator.hpp"
 
 #include <algorithm>
@@ -293,6 +294,53 @@ void testCamera3DProjection()
                 std::fabs(forwardPoint.y) < 0.0001f &&
                 std::fabs(forwardPoint.z + 2.0f) < 0.0001f,
             "camera view must rotate by the inverse explicit orientation");
+}
+
+void testViewFrustum3D()
+{
+    motor::Camera3D camera;
+    camera.setPerspective(90.0f, 1.0f, 10.0f);
+    const motor::ViewFrustum3D square(camera, 100, 100);
+    const auto box = [](motor::Vec3 center, motor::Vec3 halfSize) {
+        return motor::AABB3D{center - halfSize, center + halfSize};
+    };
+    require(square.intersects(box({0.0f, 0.0f, -5.0f}, {0.5f, 0.5f, 0.5f})),
+            "a box inside the camera frustum must be visible");
+    require(!square.intersects(box({-8.0f, 0.0f, -5.0f}, {0.5f, 0.5f, 0.5f})) &&
+                !square.intersects(box({8.0f, 0.0f, -5.0f}, {0.5f, 0.5f, 0.5f})) &&
+                !square.intersects(box({0.0f, -8.0f, -5.0f}, {0.5f, 0.5f, 0.5f})) &&
+                !square.intersects(box({0.0f, 8.0f, -5.0f}, {0.5f, 0.5f, 0.5f})) &&
+                !square.intersects(box({0.0f, 0.0f, -0.5f}, {0.1f, 0.1f, 0.1f})) &&
+                !square.intersects(box({0.0f, 0.0f, -12.0f}, {0.5f, 0.5f, 0.5f})),
+            "boxes wholly outside each of the six frustum planes must be invisible");
+    require(square.intersects(box({0.0f, 0.0f, -1.0f}, {0.1f, 0.1f, 0.1f})) &&
+                square.intersects(box({0.0f, 0.0f, -10.0f}, {0.1f, 0.1f, 0.1f})) &&
+                square.intersects(box({0.0f, 0.0f, 0.0f}, {20.0f, 20.0f, 20.0f})) &&
+                square.intersects(box({-1.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 0.0f})) &&
+                square.intersects(box({1.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 0.0f})) &&
+                square.intersects(box({0.0f, -1.0f, -1.0f}, {0.0f, 0.0f, 0.0f})) &&
+                square.intersects(box({0.0f, 1.0f, -1.0f}, {0.0f, 0.0f, 0.0f})) &&
+                square.intersects(box({0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 0.0f})) &&
+                square.intersects(box({0.0f, 0.0f, -10.0f}, {0.0f, 0.0f, 0.0f})),
+            "touching and enclosing boxes must remain visible");
+
+    const motor::ViewFrustum3D wide(camera, 200, 100);
+    const motor::ViewFrustum3D tall(camera, 100, 200);
+    const auto offsetBox = box({4.0f, 0.0f, -5.0f}, {0.2f, 0.2f, 0.2f});
+    require(wide.intersects(offsetBox) && !tall.intersects(offsetBox),
+            "frustum visibility must use the current viewport aspect ratio");
+
+    motor::CTransform3D transform;
+    transform.position = {3.0f, 0.0f, -5.0f};
+    transform.rotation = motor::Quaternion::fromAxisAngleDegrees(
+        {0.0f, 1.0f, 0.0f}, 45.0f);
+    transform.scale = {2.0f, 1.0f, 0.5f};
+    const auto transformed = motor::AABB3D{{-1.0f, -1.0f, -1.0f},
+                                           {1.0f, 1.0f, 1.0f}}.transformed(transform);
+    require(transformed.minimum.x < 1.3f && transformed.maximum.x > 4.7f &&
+                transformed.minimum.z < -6.7f && transformed.maximum.z > -3.3f &&
+                wide.intersects({{-1.0f, -1.0f, -1.0f}, {1.0f, 1.0f, 1.0f}}, transform),
+            "rotated nonuniformly scaled boxes must produce conservative world bounds");
 }
 
 void testHeightfieldGeometry()
@@ -626,6 +674,7 @@ int main()
         testMat4();
         testTransform3D();
         testCamera3DProjection();
+        testViewFrustum3D();
         testPrimitiveGeometry();
         testHeightfieldGeometry();
         testRandomArray();

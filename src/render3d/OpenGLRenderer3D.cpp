@@ -4,15 +4,18 @@
 
 #include <SDL3/SDL.h>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace motor
 {
 OpenGLRenderer3D::OpenGLRenderer3D(OpenGLRenderBackend* backend)
     : m_window(SDL_GL_GetCurrentWindow()), m_context(SDL_GL_GetCurrentContext()),
-      m_2dBackend(backend)
+      m_2dBackend(backend), m_rendererThread(std::this_thread::get_id())
 {
     if (!m_window || !m_context)
         throw std::runtime_error("Renderer3D requires a current OpenGL context.");
@@ -97,6 +100,11 @@ MeshHandle OpenGLRenderer3D::createPrimitive(MeshHandle& cache, std::uint32_t id
                                              Geometry3D (*makeGeometry)())
 {
     if (cache.value != 0) return cache;
+    if (std::this_thread::get_id() != m_rendererThread ||
+        SDL_GL_GetCurrentContext() != m_context)
+        throw std::logic_error("3D meshes must be created on the renderer thread with its OpenGL context current.");
+    if (m_passOpen)
+        throw std::logic_error("3D meshes must be created outside a 3D pass.");
     ensureProgram();
     m_meshes.emplace(id, upload(makeGeometry()));
     cache = MeshHandle{id};
@@ -111,6 +119,77 @@ MeshHandle OpenGLRenderer3D::createBox()
 MeshHandle OpenGLRenderer3D::createPlane()
 {
     return createPrimitive(m_plane, 2, makePlaneGeometry);
+}
+
+MeshHandle OpenGLRenderer3D::createMesh(const Geometry3D& geometry)
+{
+    if (std::this_thread::get_id() != m_rendererThread ||
+        SDL_GL_GetCurrentContext() != m_context)
+        throw std::logic_error("3D meshes must be created on the renderer thread with its OpenGL context current.");
+    if (m_passOpen)
+        throw std::logic_error("3D meshes must be created outside a 3D pass.");
+    if (geometry.vertices.empty())
+        throw std::invalid_argument("3D mesh must contain at least one vertex.");
+    if (geometry.indices.empty())
+        throw std::invalid_argument("3D mesh must contain at least one index.");
+    if (geometry.indices.size() % 3 != 0)
+        throw std::invalid_argument("3D mesh index count must describe complete triangles.");
+    if (geometry.indices.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()))
+        throw std::length_error("3D mesh index count exceeds the OpenGL draw limit.");
+    const auto maxBytes = static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max());
+    if (geometry.vertices.size() > maxBytes / sizeof(Vertex3D))
+        throw std::length_error("3D mesh vertex buffer exceeds the OpenGL buffer size limit.");
+    if (geometry.indices.size() > maxBytes / sizeof(std::uint32_t))
+        throw std::length_error("3D mesh index buffer exceeds the OpenGL buffer size limit.");
+    for (std::size_t i = 0; i < geometry.vertices.size(); ++i)
+    {
+        const auto& position = geometry.vertices[i].position;
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
+            !std::isfinite(position.z))
+            throw std::invalid_argument("3D mesh vertex " + std::to_string(i) +
+                                        " has a non-finite position.");
+    }
+    for (std::size_t i = 0; i < geometry.indices.size(); ++i)
+        if (geometry.indices[i] >= geometry.vertices.size())
+            throw std::invalid_argument("3D mesh index " + std::to_string(i) +
+                                        " references a missing vertex.");
+    if (m_nextMeshId == 0)
+        throw std::overflow_error("Renderer3D exhausted its custom mesh handle identifiers.");
+
+    ensureProgram();
+    const std::uint32_t id = m_nextMeshId;
+    Mesh uploaded = upload(geometry);
+    try
+    {
+        m_meshes.emplace(id, uploaded);
+    }
+    catch (...)
+    {
+        if (uploaded.indexBuffer) glDeleteBuffers(1, &uploaded.indexBuffer);
+        if (uploaded.vertexBuffer) glDeleteBuffers(1, &uploaded.vertexBuffer);
+        if (uploaded.vertexArray) glDeleteVertexArrays(1, &uploaded.vertexArray);
+        throw;
+    }
+    m_nextMeshId = id == std::numeric_limits<std::uint32_t>::max() ? 0 : id + 1;
+    return MeshHandle{id};
+}
+
+void OpenGLRenderer3D::releaseMesh(MeshHandle handle)
+{
+    if (std::this_thread::get_id() != m_rendererThread ||
+        SDL_GL_GetCurrentContext() != m_context)
+        throw std::logic_error("3D meshes must be released on the renderer thread with its OpenGL context current.");
+    if (m_passOpen)
+        throw std::logic_error("3D meshes must be released outside a 3D pass.");
+    if (handle == m_box || handle == m_plane)
+        throw std::invalid_argument("Cached primitive meshes cannot be released.");
+    const auto found = m_meshes.find(handle.value);
+    if (found == m_meshes.end())
+        throw std::invalid_argument("MeshHandle does not refer to a live mesh in this Renderer3D.");
+    if (found->second.indexBuffer) glDeleteBuffers(1, &found->second.indexBuffer);
+    if (found->second.vertexBuffer) glDeleteBuffers(1, &found->second.vertexBuffer);
+    if (found->second.vertexArray) glDeleteVertexArrays(1, &found->second.vertexArray);
+    m_meshes.erase(found);
 }
 
 void OpenGLRenderer3D::setCamera(const Camera3D& camera)
