@@ -66,6 +66,17 @@ public:
                      clip(3, 2) + clip(2, 2), clip(3, 3) + clip(2, 3)},
                     {clip(3, 0) - clip(2, 0), clip(3, 1) - clip(2, 1),
                      clip(3, 2) - clip(2, 2), clip(3, 3) - clip(2, 3)}}};
+        // Matrix extraction subtracts nearly equal values for a distant far
+        // plane. Use camera-space distances directly for stable depth limits.
+        const Vec3 forward = camera.orientation().rotate({0.0f, 0.0f, -1.0f});
+        const Vec3 position = camera.position();
+        const float cameraDepth = forward.x * position.x +
+                                  forward.y * position.y +
+                                  forward.z * position.z;
+        planes_[4] = {forward.x, forward.y, forward.z,
+                      -cameraDepth - camera.nearPlane()};
+        planes_[5] = {-forward.x, -forward.y, -forward.z,
+                      cameraDepth + camera.farPlane()};
         for (Plane& plane : planes_)
         {
             const float length = std::sqrt(plane[0] * plane[0] +

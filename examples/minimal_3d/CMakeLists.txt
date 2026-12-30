@@ -4,7 +4,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     add_subdirectory(external/motor motor-build)
 endif()
 
-add_executable(motor_minimal_game_3d main.cpp)
+add_executable(motor_minimal_game_3d main.cpp TerrainBenchmark.cpp)
 target_link_libraries(motor_minimal_game_3d PRIVATE motor)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(MOTOR_GLAD_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/external/motor/third_party/glad/include")

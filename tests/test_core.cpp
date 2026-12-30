@@ -330,6 +330,13 @@ void testViewFrustum3D()
     require(wide.intersects(offsetBox) && !tall.intersects(offsetBox),
             "frustum visibility must use the current viewport aspect ratio");
 
+    motor::Camera3D longCamera;
+    longCamera.setPerspective(60.0f, 0.1f, 2000.0f);
+    const motor::ViewFrustum3D longFrustum(longCamera, 1920, 1080);
+    require(longFrustum.intersects(box({0.0f, 0.0f, -1999.9f},
+                                       {0.1f, 0.1f, 0.1f})),
+            "far-plane checks must retain boxes immediately before a long camera far plane");
+
     motor::CTransform3D transform;
     transform.position = {3.0f, 0.0f, -5.0f};
     transform.rotation = motor::Quaternion::fromAxisAngleDegrees(
@@ -465,6 +472,41 @@ void testHeightfieldChunks()
                 slopeChunks[3].bounds.minimum.y == 2.0f &&
                 slopeChunks[3].bounds.maximum.y == 6.0f,
             "sloped partial chunks must report tight local bounds from their shared samples");
+
+    const motor::Heightfield fractional{9, 3, std::vector<float>(27, 0.0f), 0.1f};
+    const auto fractionalChunks = motor::makeHeightfieldChunks(fractional, 1);
+    const auto fractionalWhole = motor::makeHeightfieldGeometry(fractional);
+    for (std::size_t chunkIndex = 0; chunkIndex < fractionalChunks.size(); ++chunkIndex)
+    {
+        const auto& chunk = fractionalChunks[chunkIndex];
+        const auto chunkColumn = chunkIndex % 8;
+        const auto chunkRow = chunkIndex / 8;
+        const auto globalColumn = chunkColumn;
+        const auto globalRow = chunkRow;
+        const auto wholePosition = fractionalWhole.vertices[
+            globalRow * fractional.columns + globalColumn].position;
+        const auto reconstructedX = chunk.placement.x + chunk.geometry.vertices[0].position.x;
+        const auto reconstructedZ = chunk.placement.z + chunk.geometry.vertices[0].position.z;
+        require(reconstructedX == wholePosition.x && reconstructedZ == wholePosition.z,
+                "fractional chunk borders must reconstruct the same global sample position");
+        require(chunk.bounds.maximum.x == chunk.geometry.vertices[1].position.x &&
+                    chunk.bounds.maximum.z == chunk.geometry.vertices[2].position.z,
+                "fractional chunk bounds must include their actual final sample offsets");
+        if (chunkColumn + 1 < 8)
+        {
+            const auto& right = fractionalChunks[chunkIndex + 1];
+            const auto leftEdge = chunk.geometry.vertices[1].position.x + chunk.placement.x;
+            require(leftEdge == right.placement.x,
+                    "fractional adjacent chunk edges must meet without a crack");
+        }
+        if (chunkRow + 1 < 2)
+        {
+            const auto& below = fractionalChunks[chunkIndex + 8];
+            const auto bottomEdge = chunk.geometry.vertices[2].position.z + chunk.placement.z;
+            require(bottomEdge == below.placement.z,
+                    "fractional adjacent chunk rows must meet without a crack");
+        }
+    }
 }
 void testPrimitiveGeometry()
 {

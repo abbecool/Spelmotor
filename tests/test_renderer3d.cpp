@@ -243,11 +243,11 @@ int main()
     motor::Engine engine(config);
     auto& pass = engine.renderer3D();
 
-    const auto box = pass.createBox();
-    const auto plane = pass.createPlane();
     engine.beginFrame({17, 29, 43, 255});
     engine.renderer().fillRect({0, 0, 4, 4}, {255, 0, 0, 255});
     pass.beginPass();
+    const auto box = pass.createBox();
+    const auto plane = pass.createPlane();
     pass.draw(box, motor::Mat4::identity());
     pass.draw(box, motor::Mat4::identity());
     pass.endPass();
@@ -301,6 +301,8 @@ int main()
                   "cached box or plane was released");
     bool passCreationRejected = false;
     pass.beginPass();
+    test::require(pass.createBox().value == box.value,
+                  "cached built-in meshes must remain available inside a 3D pass");
     try { (void)pass.createMesh(motor::Geometry3D{{{{0.0f, 0.0f, 0.0f}, {255, 255, 255, 255}}}, {0, 0, 0}}); }
     catch (const std::logic_error&) { passCreationRejected = true; }
     pass.endPass();

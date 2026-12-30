@@ -55,6 +55,9 @@ class OpenGLRenderer3D final : public Renderer3D
     std::thread::id m_rendererThread;
 
     void ensureProgram();
+    void ensureRendererContext(const char* operation) const;
+    void ensureOutsidePass(const char* operation) const;
+    static void deleteMesh(Mesh& mesh);
     Mesh upload(const Geometry3D& geometry);
     MeshHandle createPrimitive(MeshHandle& cache, std::uint32_t id,
                                Geometry3D (*makeGeometry)());

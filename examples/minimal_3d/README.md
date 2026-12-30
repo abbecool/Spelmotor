@@ -67,9 +67,12 @@ build/motor_minimal_game_3d.exe --benchmark --no-font
 
 The benchmark disables the frame cap and OpenGL vsync, loads a 100 m square
 then a 1 km square, and replays the same deterministic moving camera path with
-frustum filtering off and on. It prints setup time, average FPS, 1% low FPS,
-average and worst frame time, resident chunks, and average submitted draws,
-indices and triangles. Four nonblank poses per square are rendered outside the
+frustum filtering off and on. It prints sample generation, chunk geometry,
+colouring, GL upload, ECS setup and CPU geometry disposal as separate setup
+timings, then average FPS, 1% low FPS, average and worst frame time, resident
+chunks, and average submitted draws, indices and triangles. Frame timing starts
+before `beginFrame` and ends after `endFrame`, including scene submission and
+presentation; setup timing is outside this interval. Four nonblank poses per square are rendered outside the
 timed runs; their RGBA pixels must match exactly between modes. The 100 m case
 has one chunk and cannot reduce submissions. The 1 km case must submit fewer
 draws with filtering enabled. The measured run and machine details are in
