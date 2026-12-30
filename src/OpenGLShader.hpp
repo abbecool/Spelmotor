@@ -2,11 +2,24 @@
 
 #include <glad/glad.h>
 
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 
 namespace motor
 {
+template <typename GetObjectiv, typename GetInfoLog>
+inline std::string getObjectInfoLog(unsigned int object, unsigned int lengthQuery,
+                                    GetObjectiv getObjectiv,
+                                    GetInfoLog getInfoLog)
+{
+    int length = 0;
+    getObjectiv(object, lengthQuery, &length);
+    std::string log(static_cast<std::size_t>(length > 1 ? length : 1), '\0');
+    getInfoLog(object, static_cast<int>(log.size()), nullptr, log.data());
+    return log;
+}
+
 inline unsigned int compileShader(unsigned int type, const char* source)
 {
     unsigned int shader = glCreateShader(type);
@@ -24,8 +37,8 @@ inline unsigned int compileShader(unsigned int type, const char* source)
         return shader;
     }
 
-    char infoLog[512] = {};
-    glGetShaderInfoLog(shader, sizeof(infoLog), nullptr, infoLog);
+    const std::string infoLog = getObjectInfoLog(
+        shader, GL_INFO_LOG_LENGTH, glGetShaderiv, glGetShaderInfoLog);
     glDeleteShader(shader);
     throw std::runtime_error(std::string("OpenGL shader compile failed: ") +
                              infoLog);
@@ -39,28 +52,40 @@ inline unsigned int createShaderProgram(const char* vertexSource,
         unsigned int id;
         ~Shader() { glDeleteShader(id); }
     };
+    struct Program
+    {
+        unsigned int id;
+        ~Program()
+        {
+            if (id)
+            {
+                glDeleteProgram(id);
+            }
+        }
+    };
     const Shader vertex{compileShader(GL_VERTEX_SHADER, vertexSource)};
     const Shader fragment{compileShader(GL_FRAGMENT_SHADER, fragmentSource)};
 
-    unsigned int program = glCreateProgram();
-    if (!program)
+    Program program{glCreateProgram()};
+    if (!program.id)
     {
         throw std::runtime_error("OpenGL program creation failed");
     }
-    glAttachShader(program, vertex.id);
-    glAttachShader(program, fragment.id);
-    glLinkProgram(program);
+    glAttachShader(program.id, vertex.id);
+    glAttachShader(program.id, fragment.id);
+    glLinkProgram(program.id);
 
     int success = 0;
-    glGetProgramiv(program, GL_LINK_STATUS, &success);
+    glGetProgramiv(program.id, GL_LINK_STATUS, &success);
     if (success)
     {
-        return program;
+        const unsigned int result = program.id;
+        program.id = 0;
+        return result;
     }
 
-    char infoLog[512] = {};
-    glGetProgramInfoLog(program, sizeof(infoLog), nullptr, infoLog);
-    glDeleteProgram(program);
+    const std::string infoLog = getObjectInfoLog(
+        program.id, GL_INFO_LOG_LENGTH, glGetProgramiv, glGetProgramInfoLog);
     throw std::runtime_error(std::string("OpenGL shader link failed: ") +
                              infoLog);
 }

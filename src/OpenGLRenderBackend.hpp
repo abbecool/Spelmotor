@@ -60,6 +60,7 @@ public:
     void onWindowResized(int width, int height) override;
     void beginFrame(Color clearColor) override;
     void endFrame() override;
+    void flushPending2D() { m_spriteBatch.flush(); }
 
     void setWorldView(const RenderView& view) override;
     void drawSprite(const SpriteDrawCommand& command) override;

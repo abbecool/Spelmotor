@@ -46,7 +46,8 @@ Renderer3D& Engine::renderer3D()
         int depthBits = 0;
         if (!SDL_GL_GetAttribute(SDL_GL_DEPTH_SIZE, &depthBits) || depthBits <= 0)
             throw std::runtime_error("OpenGL 3D rendering requires a depth buffer.");
-        m_renderer3D = std::make_unique<OpenGLRenderer3D>();
+        m_renderer3D = std::make_unique<OpenGLRenderer3D>(
+            static_cast<OpenGLRenderBackend*>(m_renderer.get()));
     }
     return *m_renderer3D;
 }
@@ -54,8 +55,13 @@ Renderer3D& Engine::renderer3D()
 void Engine::beginFrame(Color clear)
 {
     const auto frameStart = Clock::now();
-    m_deltaSeconds = std::chrono::duration<float>(frameStart - m_lastFrameStart).count();
+    m_deltaSeconds = m_hasBegunFrame
+                         ? std::chrono::duration<float>(frameStart - m_lastFrameStart).count()
+                         : 0.0f;
     m_lastFrameStart = frameStart;
+    m_hasBegunFrame = true;
+    if (m_renderer3D)
+        static_cast<OpenGLRenderer3D*>(m_renderer3D.get())->beginFrame();
     m_renderer->beginFrame(clear);
 }
 

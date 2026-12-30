@@ -21,7 +21,7 @@ Follow the [Heaven-Hell split decisions](https://github.com/abbecool/Heaven-Hell
 
 ## Round 2 · Rendering and audio (Q9–Q10, Q16–Q18)
 
-Use the [separate 3D interface](adr/0002-separate-3d-rendering-interface.md) for both direct primitive drawing and ECS-driven mesh rendering. Demonstrate ECS rendering in the 3D template. Clear color and depth at frame start, draw the 3D world, then draw 2D overlays and UI by default. The Game controls draw order and motor manages depth, blending and state transitions.
+Use the [separate 3D interface](adr/0002-separate-3d-rendering-interface.md) for both direct primitive drawing and ECS-driven mesh rendering. Demonstrate ECS rendering in the 3D template. Clear color at frame start. Clear depth once, when the first 3D pass begins in an Engine frame, including when the 3D renderer is created after that frame began. Flush queued 2D draws before entering a 3D pass so the Game controls draw order; 2D-only frames keep their existing behavior. Later 3D passes in the same frame preserve depth so nearer geometry continues to occlude farther geometry. Draw 2D overlays and UI after 3D by default, while motor manages depth, blending and state transitions.
 
 Reuse motor's existing non-spatial Audio API unchanged when adding the collectible after first playable.
 

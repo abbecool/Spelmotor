@@ -11,8 +11,23 @@
 namespace motor
 {
 
+class OpenGLRenderBackend;
+
 class OpenGLRenderer3D final : public Renderer3D
 {
+    struct PassState
+    {
+        GLint viewport[4]{};
+        GLint depthFunction = GL_LESS;
+        GLboolean depthWrite = GL_TRUE;
+        GLdouble clearDepth = 1.0;
+        GLboolean depthTest = GL_FALSE;
+        GLboolean scissorTest = GL_FALSE;
+        GLboolean cullFace = GL_FALSE;
+        GLint program = 0;
+        GLint vertexArray = 0;
+    };
+
     struct Mesh
     {
         GLuint vertexArray = 0;
@@ -23,16 +38,10 @@ class OpenGLRenderer3D final : public Renderer3D
 
     SDL_Window* m_window = nullptr;
     SDL_GLContext m_context = nullptr;
-    GLint m_viewport[4]{};
-    GLint m_depthFunction = GL_LESS;
-    GLboolean m_depthWrite = GL_TRUE;
-    GLdouble m_clearDepth = 1.0;
-    GLboolean m_depthTest = GL_FALSE;
-    GLboolean m_scissorTest = GL_FALSE;
-    GLboolean m_cullFace = GL_FALSE;
-    GLint m_previousProgram = 0;
-    GLint m_previousVertexArray = 0;
+    OpenGLRenderBackend* m_2dBackend = nullptr;
+    PassState m_previousState;
     bool m_passOpen = false;
+    bool m_depthClearPending = true;
     GLuint m_program = 0;
     GLint m_viewUniform = -1;
     GLint m_projectionUniform = -1;
@@ -47,10 +56,11 @@ class OpenGLRenderer3D final : public Renderer3D
                                Geometry3D (*makeGeometry)());
 
 public:
-    OpenGLRenderer3D();
+    explicit OpenGLRenderer3D(OpenGLRenderBackend* backend);
     ~OpenGLRenderer3D() override;
     void beginPass() override;
     void endPass() override;
+    void beginFrame();
     MeshHandle createBox() override;
     MeshHandle createPlane() override;
     void setCamera(const Camera3D& camera) override;
