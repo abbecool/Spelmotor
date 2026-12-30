@@ -4,6 +4,7 @@
 #include <motor/Camera3D.hpp>
 #include <motor/render3d/WorldSubmission3D.hpp>
 #include "test_require.hpp"
+#include "test_framebuffer.hpp"
 
 #include <glad/glad.h>
 #include <SDL3/SDL.h>
@@ -15,12 +16,7 @@
 
 namespace
 {
-struct Image
-{
-    int width;
-    int height;
-    std::vector<unsigned char> pixels;
-};
+using test::framebuffer::Image;
 
 struct Region
 {
@@ -60,15 +56,8 @@ Image renderWorld(motor::Engine& engine, const motor::ECS<>& world,
     motor::submitWorld3D(world, renderer);
     renderer.endPass();
 
-    int width = 0;
-    int height = 0;
-    SDL_GetWindowSizeInPixels(SDL_GL_GetCurrentWindow(), &width, &height);
-    Image image{width, height,
-                std::vector<unsigned char>(static_cast<std::size_t>(width) *
-                                           static_cast<std::size_t>(height) * 4)};
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE,
-                 image.pixels.data());
+    const auto [width, height] = test::framebuffer::drawableSize();
+    Image image = test::framebuffer::readPixels(width, height, GL_BACK);
     engine.endFrame();
     return image;
 }

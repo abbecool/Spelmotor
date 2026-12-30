@@ -2,6 +2,7 @@
 #include <motor/Camera3D.hpp>
 #include <motor/Components3D.hpp>
 #include "test_require.hpp"
+#include "test_framebuffer.hpp"
 
 #include <glad/glad.h>
 #include <SDL3/SDL.h>
@@ -21,15 +22,24 @@ static_assert(requires(motor::Engine& engine) {
 
 namespace
 {
-void requirePassState(const std::string& scenario, bool enabled, GLint function,
-                      GLboolean write, GLdouble clearDepth, bool scissor,
-                      bool cull, bool blend)
+struct PassState
+{
+    bool depthTest;
+    GLint depthFunction;
+    GLboolean depthWrite;
+    GLdouble clearDepth;
+    bool scissorTest;
+    bool cullFace;
+    bool blend;
+};
+
+void requirePassState(const std::string& scenario, const PassState& expected)
 {
     const auto require = [&scenario](bool condition, const char* state) {
         if (!condition)
             throw std::runtime_error(scenario + ": " + state);
     };
-    require((glIsEnabled(GL_DEPTH_TEST) == GL_TRUE) == enabled,
+    require((glIsEnabled(GL_DEPTH_TEST) == GL_TRUE) == expected.depthTest,
             "depth-test state mismatch");
     GLint actualFunction = 0;
     GLboolean actualWrite = GL_FALSE;
@@ -37,15 +47,15 @@ void requirePassState(const std::string& scenario, bool enabled, GLint function,
     glGetIntegerv(GL_DEPTH_FUNC, &actualFunction);
     glGetBooleanv(GL_DEPTH_WRITEMASK, &actualWrite);
     glGetDoublev(GL_DEPTH_CLEAR_VALUE, &actualClear);
-    require(actualFunction == function, "depth-function mismatch");
-    require(actualWrite == write, "depth-write mismatch");
-    require(std::abs(actualClear - clearDepth) < 0.00001,
+    require(actualFunction == expected.depthFunction, "depth-function mismatch");
+    require(actualWrite == expected.depthWrite, "depth-write mismatch");
+    require(std::abs(actualClear - expected.clearDepth) < 0.00001,
             "clear-depth mismatch");
-    require((glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE) == scissor,
+    require((glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE) == expected.scissorTest,
             "scissor-state mismatch");
-    require((glIsEnabled(GL_CULL_FACE) == GL_TRUE) == cull,
+    require((glIsEnabled(GL_CULL_FACE) == GL_TRUE) == expected.cullFace,
             "cull-state mismatch");
-    require((glIsEnabled(GL_BLEND) == GL_TRUE) == blend,
+    require((glIsEnabled(GL_BLEND) == GL_TRUE) == expected.blend,
             "blend-state mismatch");
 }
 
@@ -57,31 +67,9 @@ void requireViewport(const GLint (&expected)[4], const std::string& scenario)
         throw std::runtime_error(scenario);
 }
 
-struct Image
-{
-    int width;
-    int height;
-    std::vector<unsigned char> pixels;
-};
-
-std::pair<int, int> drawableSize()
-{
-    int width = 0;
-    int height = 0;
-    SDL_GetWindowSizeInPixels(SDL_GL_GetCurrentWindow(), &width, &height);
-    return {width, height};
-}
-
-Image readPixels(int width, int height, GLenum buffer)
-{
-    Image image{width, height,
-                std::vector<unsigned char>(static_cast<std::size_t>(width) *
-                                           static_cast<std::size_t>(height) * 4)};
-    glReadBuffer(buffer);
-    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE,
-                 image.pixels.data());
-    return image;
-}
+using test::framebuffer::Image;
+using test::framebuffer::drawableSize;
+using test::framebuffer::readPixels;
 
 Image drawFrame(motor::Engine& engine, bool withPass)
 {
@@ -120,13 +108,22 @@ Image drawBoxes(motor::Engine& engine,
     return image;
 }
 
+struct OverlappingBoxOptions
+{
+    bool nearFirst = false;
+    bool overlayBefore3D = false;
+    bool overlayAfter3D = false;
+    bool separatePasses = false;
+};
+
 Image drawOverlappingBoxes(motor::Engine& engine, motor::Renderer3D& renderer,
                            motor::MeshHandle box, const motor::Camera3D& camera,
-                           bool nearFirst, bool overlay)
+                           OverlappingBoxOptions options = {})
 {
     renderer.setCamera(camera);
     engine.beginFrame({17, 29, 43, 255});
-    renderer.beginPass();
+    if (options.overlayBefore3D)
+        engine.renderer().fillRect({68, 48, 24, 24}, {240, 40, 210, 255});
     motor::CTransform3D nearBox;
     nearBox.position = {0.0f, 0.0f, -2.0f};
     nearBox.scale = {0.8f, 0.8f, 0.8f};
@@ -135,21 +132,35 @@ Image drawOverlappingBoxes(motor::Engine& engine, motor::Renderer3D& renderer,
     motor::CTransform3D farBox;
     farBox.position = {0.0f, 0.0f, -4.0f};
     farBox.scale = {2.0f, 2.0f, 2.0f};
-    if (nearFirst)
+    if (options.separatePasses)
     {
+        renderer.beginPass();
         renderer.draw(box, nearBox);
+        renderer.endPass();
+        renderer.beginPass();
         renderer.draw(box, farBox);
+        renderer.endPass();
     }
     else
     {
-        renderer.draw(box, farBox);
-        renderer.draw(box, nearBox);
+        renderer.beginPass();
+        if (options.nearFirst)
+        {
+            renderer.draw(box, nearBox);
+            renderer.draw(box, farBox);
+        }
+        else
+        {
+            renderer.draw(box, farBox);
+            renderer.draw(box, nearBox);
+        }
+        renderer.endPass();
     }
-    renderer.endPass();
-    if (overlay)
-    {
+    if (options.overlayAfter3D)
         engine.renderer().fillRect({68, 48, 24, 24}, {240, 40, 210, 255});
-        // Switching render space flushes the screen-space overlay before swap.
+    if (options.overlayBefore3D || options.overlayAfter3D)
+    {
+        // Flush only after 3D so a missed transition would cover the near box.
         engine.renderer().fillWorldRect({0.0f, 0.0f, 0.01f, 0.01f},
                                         {0, 0, 0, 0});
     }
@@ -257,9 +268,11 @@ int main()
                   "moving Camera3D did not shift the rendered box bounds");
 
     camera.setPosition({});
-    const auto nearFirst = drawOverlappingBoxes(engine, pass, box, camera, true, false);
-    const auto farFirst = drawOverlappingBoxes(engine, pass, box, camera, false, false);
-    const auto overlaid = drawOverlappingBoxes(engine, pass, box, camera, false, true);
+    const auto nearFirst = drawOverlappingBoxes(
+        engine, pass, box, camera, {.nearFirst = true});
+    const auto farFirst = drawOverlappingBoxes(engine, pass, box, camera);
+    const auto overlaid = drawOverlappingBoxes(
+        engine, pass, box, camera, {.overlayAfter3D = true});
     constexpr Rgb overlayColor{240, 40, 210};
     const auto center = static_cast<std::size_t>((nearFirst.height / 2 * nearFirst.width +
                                                   nearFirst.width / 2) * 4);
@@ -267,13 +280,32 @@ int main()
                   "near red surface did not hide the far green surface when drawn first");
     test::require(matches(farFirst.pixels.data() + center, {220, 70, 70}),
                   "near red surface did not hide the far green surface when drawn last");
+    const auto overlayBefore3D = drawOverlappingBoxes(
+        engine, pass, box, camera, {.overlayBefore3D = true});
+    const auto twoPasses = drawOverlappingBoxes(
+        engine, pass, box, camera, {.separatePasses = true});
+    const auto overlayAfterTwoPasses = drawOverlappingBoxes(
+        engine, pass, box, camera,
+        {.overlayAfter3D = true, .separatePasses = true});
+    const auto twoPassCenter = static_cast<std::size_t>(
+        (overlayBefore3D.height / 2 * overlayBefore3D.width +
+         overlayBefore3D.width / 2) * 4);
+    test::require(matches(overlayBefore3D.pixels.data() + twoPassCenter,
+                          {220, 70, 70}),
+                  "2D draws queued before 3D were not drawn before the 3D pass");
+    test::require(matches(twoPasses.pixels.data() + twoPassCenter,
+                          {220, 70, 70}),
+                  "a later 3D pass cleared depth and exposed the farther surface");
+    test::require(matches(overlayAfterTwoPasses.pixels.data() + twoPassCenter,
+                          overlayColor),
+                  "2D draws queued after 3D were not composited over both passes");
     test::require(countColor(overlaid, overlayColor) > 100,
                   "2D overlay was not visible over the depth-tested world");
     test::require(matches(overlaid.pixels.data() + center, overlayColor),
                   "2D overlay did not cover the center of the near surface");
     camera.setPosition({0.8f, 0.0f, 0.0f});
     const auto cameraMovedAfterOverlap = drawOverlappingBoxes(
-        engine, pass, box, camera, false, false);
+        engine, pass, box, camera);
     const auto movedCenter = static_cast<std::size_t>(
         (cameraMovedAfterOverlap.height / 2 * cameraMovedAfterOverlap.width +
          cameraMovedAfterOverlap.width / 2) * 4);
@@ -314,13 +346,17 @@ int main()
 
     pass.beginPass();
     requireViewport(viewportBefore, "3D pass changed the drawable viewport while entering");
-    requirePassState("3D pass while active", true, GL_LESS, GL_TRUE, 1.0,
-                     false, false, true);
+    requirePassState("3D pass while active",
+                     {.depthTest = true, .depthFunction = GL_LESS,
+                      .depthWrite = GL_TRUE, .clearDepth = 1.0,
+                      .scissorTest = false, .cullFace = false, .blend = true});
     pass.endPass();
 
     requireViewport(viewportBefore, "3D pass did not restore the viewport");
-    requirePassState("3D pass restored prior state", true, GL_GREATER, GL_FALSE,
-                     0.37, true, false, true);
+    requirePassState("3D pass restored prior state",
+                     {.depthTest = true, .depthFunction = GL_GREATER,
+                      .depthWrite = GL_FALSE, .clearDepth = 0.37,
+                      .scissorTest = true, .cullFace = false, .blend = true});
 
     glViewport(11, 13, 79, 61);
     glDisable(GL_DEPTH_TEST);
@@ -334,13 +370,17 @@ int main()
     pass.beginPass();
     requireViewport(viewportBefore,
                     "3D pass changed the viewport while entering from disabled depth testing");
-    requirePassState("3D pass active from disabled depth testing", true,
-                     GL_LESS, GL_TRUE, 1.0, false, false, false);
+    requirePassState("3D pass active from disabled depth testing",
+                     {.depthTest = true, .depthFunction = GL_LESS,
+                      .depthWrite = GL_TRUE, .clearDepth = 1.0,
+                      .scissorTest = false, .cullFace = false, .blend = false});
     pass.endPass();
     requireViewport(viewportBefore,
                     "3D pass did not restore the viewport after disabled depth testing");
-    requirePassState("3D pass restored disabled depth-testing state", false,
-                     GL_ALWAYS, GL_FALSE, 0.61, false, true, false);
+    requirePassState("3D pass restored disabled depth-testing state",
+                     {.depthTest = false, .depthFunction = GL_ALWAYS,
+                      .depthWrite = GL_FALSE, .clearDepth = 0.61,
+                      .scissorTest = false, .cullFace = true, .blend = false});
 
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);

@@ -1,10 +1,27 @@
 # First playable verification
 
-The tested motor candidate was `b103922240b1854490a802ac1c0e91c3e31f4f88`.
-The Heaven-Hell build used that exact revision. Running
-`git diff --name-only b103922 686c48c` confirmed that subsequent changes
-were confined to this report and the 3D template README. The Windows suite
-passed again at `686c48c`.
+The post-review motor candidate was `f202aa6c46f80c709810cfdd4202ffc36bb3ce02`.
+The isolated Heaven-Hell build used that revision. The original milestone
+checks used `b103922`.
+
+## Review regression checks
+
+Against `7ce5b69`, the new tests exposed changed Wheel and Quit event
+numbers, a first frame that included startup time, queued 2D draws covering
+later 3D draws, and a second 3D pass clearing depth. The corrected engine
+passed all eight Windows tests including these cases and both SDL-free tests.
+Fresh configurations also confirmed that enabling the 2D example in an
+embedded project leaves 3D off, and disabling 2D alone in a standalone
+windowed build leaves 3D on.
+
+The HUD originally showed uncapped throughput. After switching to elapsed
+frame intervals, the resized Game showed 60 FPS at both 800x480 and 560x360.
+The isolated Heaven-Hell rerun showed menu labels, New Game, gameplay
+sprites, counters and scrolling after D input. Both the unmodified executable
+and the separate frame capture probe exited successfully.
+
+## Platform coverage
+
 Windows checks used MSYS2 UCRT64, GNU C++ 16.1.0, CMake and Ninja. The Linux
 checks remain open: the available WSL launch failed with
 `REGDB_E_CLASSNOTREG`.
@@ -49,7 +66,7 @@ It exposed the `motor` library without adding template or test executables.
 
 Heaven-Hell compatibility used an isolated temporary tree made from the
 tracked Heaven-Hell revision `637878888cdbf40db779a3fb01c1ffc4abf37521` and a
-local motor archive at `b103922`. The original
+local motor archive at `f202aa6`. The original
 `C:\repos\Heaven-Hell` submodule pin stayed at
 `2bb875bf528182ec16529e879f0df0068fdbee85`.
 
@@ -62,7 +79,7 @@ $hh = Join-Path $env:TEMP ("heavenhell-21-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $hh -ErrorAction Stop
 git -C C:/repos/Heaven-Hell archive --format=zip -o "$hh/game.zip" 637878888cdbf40db779a3fb01c1ffc4abf37521
 Expand-Archive "$hh/game.zip" $hh
-git archive --format=zip -o "$hh/motor.zip" b103922
+git archive --format=zip -o "$hh/motor.zip" f202aa6
 Expand-Archive "$hh/motor.zip" "$hh/motor"
 cmake -S $hh -B "$hh/build" `
   -G Ninja -DCMAKE_BUILD_TYPE=Debug `
@@ -95,7 +112,7 @@ handling and grouping the overlay in one panel, repeat the
 Captures at 960x600, 800x480 and 560x360 showed the local-font
 controls and FPS overlay. A click captured the mouse; a 285-pixel relative
 mouse movement changed the view; W moved the spectator; focus loss released
-capture. The captured FPS advanced from 0 to 187 and then 252. The HUD remained
+capture. The original uncapped readings were 187 and 252. The HUD remained
 visible over the plane and boxes. Depth ordering was verified in the renderer
 tests.
 
