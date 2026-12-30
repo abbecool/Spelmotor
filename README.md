@@ -50,8 +50,12 @@ creates a window with a small sprite; hold WASD or the arrow keys to move it.
 The 3D example draws a plane and colored boxes and lets you fly using the
 mouse and keyboard. Their sources, CMake files, instructions and assets are
 under `examples/minimal_2d/` and `examples/minimal_3d/`. CMake copies each
-template's assets beside its executable. Run each with the build directory
-as its working directory:
+template's assets beside its executable.
+
+`MOTOR_BUILD_EXAMPLE` and `MOTOR_BUILD_EXAMPLE_3D` are independent options.
+Both default to ON for standalone builds with window and audio support and
+OFF when motor is embedded. For an SDL-free build, disable both as shown
+below. Run each Game from the build directory.
 
 ```bash
 (cd build && ./motor_minimal_game)
@@ -83,7 +87,7 @@ needed:
 ```bash
 cmake -S . -B build-core \
   -DMOTOR_BUILD_WINDOW=OFF -DMOTOR_BUILD_AUDIO=OFF \
-  -DMOTOR_BUILD_EXAMPLE=OFF
+  -DMOTOR_BUILD_EXAMPLE=OFF -DMOTOR_BUILD_EXAMPLE_3D=OFF
 cmake --build build-core
 (cd build-core && ctest --output-on-failure)
 ```
@@ -91,7 +95,7 @@ cmake --build build-core
 ```powershell
 cmake -S . -B build-core `
   -DMOTOR_BUILD_WINDOW=OFF -DMOTOR_BUILD_AUDIO=OFF `
-  -DMOTOR_BUILD_EXAMPLE=OFF
+  -DMOTOR_BUILD_EXAMPLE=OFF -DMOTOR_BUILD_EXAMPLE_3D=OFF
 cmake --build build-core
 Push-Location build-core
 ctest --output-on-failure

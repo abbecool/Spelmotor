@@ -9,7 +9,6 @@ endif()
 
 option(MOTOR_BUILD_TESTS "Build motor's standalone tests" ${MOTOR_STANDALONE})
 option(MOTOR_BUILD_EXAMPLE "Build the motor minimal Game example" ${MOTOR_STANDALONE})
-option(MOTOR_BUILD_EXAMPLE_3D "Build the motor minimal 3D Game example" ${MOTOR_BUILD_EXAMPLE})
 
 add_library(motor STATIC
     src/Camera2D.cpp
@@ -59,6 +58,12 @@ if(MOTOR_BUILD_WINDOW)
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/include)
 endif()
 
+set(MOTOR_DEFAULT_BUILD_EXAMPLE_3D OFF)
+if(MOTOR_STANDALONE AND MOTOR_BUILD_WINDOW AND MOTOR_BUILD_AUDIO)
+    set(MOTOR_DEFAULT_BUILD_EXAMPLE_3D ON)
+endif()
+option(MOTOR_BUILD_EXAMPLE_3D "Build the motor minimal 3D Game example" ${MOTOR_DEFAULT_BUILD_EXAMPLE_3D})
+
 if(MOTOR_BUILD_WINDOW AND MOTOR_BUILD_AUDIO)
     target_sources(motor PRIVATE src/Engine.cpp)
 endif()
@@ -70,7 +75,7 @@ if(MOTOR_BUILD_TESTS)
 
     if(MOTOR_BUILD_WINDOW)
         add_executable(motor_window_input_tests tests/test_window_input.cpp)
-        target_link_libraries(motor_window_input_tests PRIVATE motor)
+        target_link_libraries(motor_window_input_tests PRIVATE motor SDL3::SDL3)
         add_test(NAME motor_window_input_tests COMMAND motor_window_input_tests)
     endif()
 
@@ -82,13 +87,13 @@ if(MOTOR_BUILD_TESTS)
 
     if(MOTOR_BUILD_WINDOW AND MOTOR_BUILD_AUDIO)
         add_executable(motor_renderer3d_tests tests/test_renderer3d.cpp)
-        target_link_libraries(motor_renderer3d_tests PRIVATE motor)
+        target_link_libraries(motor_renderer3d_tests PRIVATE motor SDL3::SDL3)
         target_include_directories(motor_renderer3d_tests PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/include)
         add_test(NAME motor_renderer3d_tests COMMAND motor_renderer3d_tests)
 
         add_executable(motor_world3d_rendering_tests tests/test_world3d_rendering.cpp)
-        target_link_libraries(motor_world3d_rendering_tests PRIVATE motor)
+        target_link_libraries(motor_world3d_rendering_tests PRIVATE motor SDL3::SDL3)
         target_include_directories(motor_world3d_rendering_tests PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/include)
         add_test(NAME motor_world3d_rendering_tests COMMAND motor_world3d_rendering_tests)
@@ -103,7 +108,7 @@ if(MOTOR_BUILD_TESTS)
 
     if(MOTOR_BUILD_WINDOW)
         add_executable(motor_window_tests tests/test_window.cpp)
-        target_link_libraries(motor_window_tests PRIVATE motor)
+        target_link_libraries(motor_window_tests PRIVATE motor SDL3::SDL3)
         add_test(NAME motor_window_tests COMMAND motor_window_tests)
     endif()
 endif()
