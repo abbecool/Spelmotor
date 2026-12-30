@@ -1,5 +1,8 @@
 #include "Spectator.hpp"
 
+#include <glad/glad.h>
+#include <SDL3/SDL.h>
+
 #include <motor/ECS.hpp>
 #include <motor/Engine.hpp>
 #include <motor/RenderDriver.hpp>
@@ -12,6 +15,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -25,20 +29,20 @@ constexpr std::size_t expectedChunks = 100;
 constexpr std::uint64_t expectedTriangles = 2'000'000;
 constexpr float terrainFarPlane = 2000.0f;
 
-motor::Heightfield makeLandscape()
+motor::Heightfield makeLandscape(std::size_t side = sampleSide)
 {
     motor::Heightfield field;
-    field.columns = sampleSide;
-    field.rows = sampleSide;
+    field.columns = side;
+    field.rows = side;
     field.spacing = 1.0f;
-    field.elevations.resize(sampleSide * sampleSide);
-    for (std::size_t row = 0; row < sampleSide; ++row)
+    field.elevations.resize(side * side);
+    for (std::size_t row = 0; row < side; ++row)
     {
-        for (std::size_t column = 0; column < sampleSide; ++column)
+        for (std::size_t column = 0; column < side; ++column)
         {
             const float x = static_cast<float>(column);
             const float z = static_cast<float>(row);
-            field.elevations[row * sampleSide + column] =
+            field.elevations[row * side + column] =
                 16.0f * std::sin(x * 0.0061f) * std::cos(z * 0.0048f) +
                 7.0f * std::sin((x + z) * 0.0105f) +
                 3.5f * std::cos((x - z) * 0.015f);
@@ -95,29 +99,30 @@ struct TerrainScene
 
 TerrainScene loadTerrain(motor::Renderer3D& renderer,
                          const motor::Heightfield& field,
-                         motor::ECS<>& world)
+                         motor::ECS<>& world,
+                         std::size_t cellsPerChunk = chunkSide)
 {
     TerrainScene scene;
     const auto generationStart = Clock::now();
-    auto chunks = motor::makeHeightfieldChunks(field, chunkSide);
+    auto chunks = motor::makeHeightfieldChunks(field, cellsPerChunk);
     scene.generationMs = std::chrono::duration<double, std::milli>(
         Clock::now() - generationStart).count();
-    if (chunks.size() != expectedChunks)
-        throw std::runtime_error("1 km Heightfield did not generate 100 chunks");
-
     scene.meshes.reserve(chunks.size());
     scene.entities.reserve(chunks.size());
     const auto uploadStart = Clock::now();
     try
     {
-        for (std::size_t i = 0; i < chunks.size(); ++i)
+        for (auto& chunk : chunks)
         {
-            auto& chunk = chunks[i];
-            const std::size_t startColumn = (i % 10) * chunkSide;
-            const std::size_t startRow = (i / 10) * chunkSide;
-            for (std::size_t row = 0; row <= chunkSide; ++row)
-                for (std::size_t column = 0; column <= chunkSide; ++column)
-                    chunk.geometry.vertices[row * (chunkSide + 1) + column].color =
+            const auto startColumn = static_cast<std::size_t>(chunk.placement.x / field.spacing);
+            const auto startRow = static_cast<std::size_t>(chunk.placement.z / field.spacing);
+            const auto columns = static_cast<std::size_t>(
+                std::lround((chunk.bounds.maximum.x - chunk.bounds.minimum.x) / field.spacing)) + 1;
+            const auto rows = static_cast<std::size_t>(
+                std::lround((chunk.bounds.maximum.z - chunk.bounds.minimum.z) / field.spacing)) + 1;
+            for (std::size_t row = 0; row < rows; ++row)
+                for (std::size_t column = 0; column < columns; ++column)
+                    chunk.geometry.vertices[row * columns + column].color =
                         terrainColor(field, startColumn + column, startRow + row);
 
             const auto mesh = renderer.createMesh(chunk.geometry);
@@ -230,17 +235,170 @@ bool runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
                  "terrain shutdown.\n";
     return true;
 }
+
+struct BenchmarkResult
+{
+    std::vector<double> frameTimesMs;
+    std::uint64_t totalDrawCalls = 0;
+    std::uint64_t totalIndices = 0;
+    std::uint64_t totalTriangles = 0;
+};
+
+motor::Vec3 flightPosition(motor::Vec3 center, float radius, int frame)
+{
+    const float phase = static_cast<float>(frame % 240) *
+                        (2.0f * 3.14159265358979323846f / 240.0f);
+    return {center.x + std::sin(phase) * radius,
+            center.y + std::sin(phase * 2.0f) * radius * 0.12f,
+            center.z + (std::cos(phase) - 1.0f) * radius * 0.35f};
+}
+
+BenchmarkResult runBenchmarkMode(motor::Engine& game, motor::ECS<>& world,
+                                 example3d::SpectatorControls& spectator,
+                                 motor::Vec3 center, float radius, bool culling)
+{
+    constexpr int warmupFrames = 30;
+    constexpr int measuredFrames = 240;
+    BenchmarkResult result;
+    result.frameTimesMs.reserve(measuredFrames);
+    auto& renderer = game.renderer3D();
+    for (int i = 0; i < warmupFrames + measuredFrames; ++i)
+    {
+        spectator.setPosition(flightPosition(center, radius, i));
+        const auto start = Clock::now();
+        game.beginFrame({91, 174, 218, 255});
+        drawScene(game, world, world, spectator, true, culling);
+        const auto stats = renderer.stats();
+        if (i >= warmupFrames)
+        {
+            result.totalDrawCalls += stats.drawCalls;
+            result.totalIndices += stats.submittedIndices;
+            result.totalTriangles += stats.triangles;
+        }
+        game.endFrame();
+        if (i >= warmupFrames)
+            result.frameTimesMs.push_back(std::chrono::duration<double, std::milli>(
+                Clock::now() - start).count());
+    }
+    return result;
+}
+
+std::vector<unsigned char> renderPose(motor::Engine& game, motor::ECS<>& world,
+                                      example3d::SpectatorControls& spectator,
+                                      motor::Vec3 position, bool culling)
+{
+    spectator.setPosition(position);
+    game.beginFrame({91, 174, 218, 255});
+    drawScene(game, world, world, spectator, true, culling);
+    glFinish();
+    const auto size = game.window().pixelSize();
+    std::vector<unsigned char> pixels(static_cast<std::size_t>(size.w) * size.h * 4);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, size.w, size.h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    game.endFrame();
+    return pixels;
+}
+
+bool containsTerrainPixel(const std::vector<unsigned char>& pixels)
+{
+    for (std::size_t i = 0; i + 3 < pixels.size(); i += 4)
+        if (pixels[i] != 91 || pixels[i + 1] != 174 || pixels[i + 2] != 218 ||
+            pixels[i + 3] != 255)
+            return true;
+    return false;
+}
+
+void printBenchmarkResult(const char* label, const BenchmarkResult& result,
+                          std::size_t loadedChunks)
+{
+    auto times = result.frameTimesMs;
+    std::sort(times.begin(), times.end());
+    const double averageMs = std::accumulate(times.begin(), times.end(), 0.0) /
+                             static_cast<double>(times.size());
+    const auto p99Index = std::min(times.size() - 1,
+                                   static_cast<std::size_t>(std::ceil(times.size() * 0.99)) - 1);
+    const double lowMs = times[p99Index];
+    std::cout << label << ": avgFPS=" << 1000.0 / averageMs
+              << " 1%lowFPS=" << 1000.0 / lowMs
+              << " avgFrameMs=" << averageMs << " worstFrameMs=" << times.back()
+              << " chunks=" << loadedChunks
+              << " avgSubmitted=" << static_cast<double>(result.totalDrawCalls) / times.size()
+              << " avgIndices=" << static_cast<double>(result.totalIndices) / times.size()
+              << " avgTriangles=" << static_cast<double>(result.totalTriangles) / times.size()
+              << '\n';
+}
+
+int runBenchmark(motor::Engine& game, motor::Renderer3D& renderer,
+                 motor::ECS<>& terrain, const motor::Heightfield& small,
+                 const motor::Heightfield& large)
+{
+    const auto size = game.window().pixelSize();
+    if (size.w != 1920 || size.h != 1080)
+        throw std::runtime_error("benchmark requires a 1920x1080 drawable; got " +
+                                 std::to_string(size.w) + "x" + std::to_string(size.h));
+    if (!SDL_GL_SetSwapInterval(0))
+        throw std::runtime_error(std::string("could not disable OpenGL vsync: ") + SDL_GetError());
+
+    const auto runArea = [&](const char* name, const motor::Heightfield& field,
+                             std::size_t cellsPerChunk, motor::Vec3 position) {
+        auto scene = loadTerrain(renderer, field, terrain, cellsPerChunk);
+        std::cout << name << " setup: side=" << field.columns << " samples, "
+                  << scene.entities.size() << " chunks, generationMs="
+                  << scene.generationMs << " uploadMs=" << scene.uploadMs << '\n';
+        example3d::SpectatorControls spectator;
+        const float radius = field.columns == 101 ? 20.0f : 200.0f;
+        const auto unfiltered = runBenchmarkMode(game, terrain, spectator, position,
+                                                 radius, false);
+        const auto filtered = runBenchmarkMode(game, terrain, spectator, position,
+                                               radius, true);
+        if (scene.entities.size() > 1 &&
+            filtered.totalDrawCalls >= unfiltered.totalDrawCalls)
+            throw std::runtime_error(std::string(name) +
+                                     " filtering did not reduce terrain submissions");
+        constexpr int checkedPoses[] = {0, 60, 120, 180};
+        for (const int pose : checkedPoses)
+        {
+            const auto positionAtPose = flightPosition(position, radius, pose);
+            const auto plainPixels = renderPose(game, terrain, spectator,
+                                                positionAtPose, false);
+            const auto culledPixels = renderPose(game, terrain, spectator,
+                                                 positionAtPose, true);
+            if (!containsTerrainPixel(plainPixels))
+                throw std::runtime_error(std::string(name) +
+                                         " fixed flight pose rendered no terrain pixels");
+            if (plainPixels != culledPixels)
+                throw std::runtime_error(std::string(name) +
+                                         " culling changed pixels at a fixed flight pose");
+        }
+        std::cout << name << " pixel check: four nonblank flight poses matched; "
+                  << "avg draws=" << static_cast<double>(unfiltered.totalDrawCalls) /
+                                       unfiltered.frameTimesMs.size()
+                  << " filtered=" << static_cast<double>(filtered.totalDrawCalls) /
+                                       filtered.frameTimesMs.size() << '\n';
+        printBenchmarkResult("  unfiltered", unfiltered, scene.entities.size());
+        printBenchmarkResult("  filtered", filtered, scene.entities.size());
+        unloadTerrain(renderer, terrain, scene);
+    };
+
+    std::cout << "GL benchmark: uncapped, vsync off, 1920x1080, 30 warmup + "
+                 "240 measured frames per mode.\n";
+    runArea("100m square", small, 100, {50.0f, 30.0f, 80.0f});
+    runArea("1km square", large, 100, {500.0f, 90.0f, 800.0f});
+    return 0;
+}
 } // namespace
 
 int main(int argc, char** argv)
 {
     const bool smoke = argc > 1 && std::string(argv[1]) == "--smoke";
-    const bool disableFont = argc > 2 && std::string(argv[2]) == "--no-font";
+    const bool benchmark = argc > 1 && std::string(argv[1]) == "--benchmark";
+    const bool disableFont = (argc > 2 && std::string(argv[2]) == "--no-font") ||
+                             (argc > 1 && std::string(argv[1]) == "--no-font");
     motor::EngineConfig config;
     config.title = "motor minimal 3D Game | Playground";
-    config.width = 960;
-    config.height = 600;
-    config.framerate = smoke ? 0 : config.framerate;
+    config.width = benchmark ? 1920 : 960;
+    config.height = benchmark ? 1080 : 600;
+    config.framerate = (smoke || benchmark) ? 0 : config.framerate;
     config.driver = motor::RenderDriver::OpenGL;
     motor::Engine game(config);
 
@@ -296,6 +454,13 @@ int main(int argc, char** argv)
         runSmoke(game, renderer, playground, terrain, spectator, landscape);
         shutdownGame(renderer, terrain, terrainScene);
         return 0;
+    }
+    if (benchmark)
+    {
+        const auto small = makeLandscape(101);
+        const auto status = runBenchmark(game, renderer, terrain, small, landscape);
+        shutdownGame(renderer, terrain, terrainScene);
+        return status;
     }
 
     float fpsElapsed = 0.0f;
