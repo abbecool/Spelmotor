@@ -1,9 +1,10 @@
 # First playable verification
 
-Final candidate: motor `437df2110b6ad450a9e1f43dc5cc0785a51076a8`. The build and
-runtime checks below used `b103922240b1854490a802ac1c0e91c3e31f4f88`; the
-final follow-up only changed `examples/minimal_3d/README.md` to clarify local
-font setup and resize checks.
+The tested motor candidate was `b103922240b1854490a802ac1c0e91c3e31f4f88`.
+The Heaven-Hell build used that exact revision. Running
+`git diff --name-only b103922 686c48c` confirmed that subsequent changes
+were confined to this report and the 3D template README. The Windows suite
+passed again at `686c48c`.
 Windows checks used MSYS2 UCRT64, GNU C++ 16.1.0, CMake and Ninja. The Linux
 checks remain open: the available WSL launch failed with
 `REGDB_E_CLASSNOTREG`.
@@ -57,7 +58,7 @@ export both tracked trees before configuring the Game.
 
 ```powershell
 $env:PATH = 'C:\msys64\ucrt64\bin;' + $env:PATH
-$hh = Join-Path $env:TEMP 'heavenhell-21-final'
+$hh = Join-Path $env:TEMP ("heavenhell-21-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $hh -ErrorAction Stop
 git -C C:/repos/Heaven-Hell archive --format=zip -o "$hh/game.zip" 637878888cdbf40db779a3fb01c1ffc4abf37521
 Expand-Archive "$hh/game.zip" $hh
