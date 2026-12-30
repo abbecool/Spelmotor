@@ -18,10 +18,28 @@ cmake --build build --target motor_minimal_game_3d
 ```
 
 Commit `.gitmodules` and the `external/motor` gitlink to record the exact
-motor revision. The template runs without a font or other private assets.
-Its CMake post-build step copies `assets` beside the executable.
+motor revision. The template runs without private assets; in that case it
+prints a short setup message and keeps flight controls active while omitting
+the HUD. To enable the controls and FPS overlay, copy Heaven-Hell's
+`assets/fonts/Minecraft.ttf` to `examples/minimal_3d/assets/Minecraft.ttf`.
+Keep that local font out of source control. The existing named font loader
+loads it at startup. CMake copies `assets` beside the executable; you can also
+copy the font directly to the executable's `assets` directory to enable the
+HUD without rebuilding. The example checks both the working directory and
+executable directory for it.
 
-## Manual smoke check
+## Repeatable HUD smoke check
+
+Before the HUD change, the scene had no spectator control or FPS text (red).
+With no local font, run the build and executable below: the scene and flight
+remain usable and the startup message identifies the expected font path. Copy
+the font as described above, rebuild, and run again (green): confirm the
+controls are readable over the plane and boxes, the FPS value changes after
+about one second, and both remain visible after resizing the window. Remove
+the local font and repeat the no-font check. This records that the font is
+optional and is not required to build the template.
+
+## Manual flight check
 
 From the repository root, run `cmake --build build --target
 motor_minimal_game_3d`, then launch `build/motor_minimal_game_3d.exe`. Left-click

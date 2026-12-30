@@ -129,6 +129,14 @@ void testFocusLossReleasesCapture()
     test::require(sawFreshRelative,
             "recapture must deliver fresh relative motion");
 }
+
+void testPixelSizeIsAvailable()
+{
+    motor::Window window("pixel size test", 320, 240);
+    const auto size = window.pixelSize();
+    test::require(size.w > 0 && size.h > 0,
+                  "window pixel size must report positive drawable dimensions");
+}
 } // namespace
 
 int main()
@@ -137,6 +145,7 @@ int main()
     {
         testMouseCaptureAndRelativeMotion();
         testFocusLossReleasesCapture();
+        testPixelSizeIsAvailable();
     }
     catch (const std::exception& error)
     {

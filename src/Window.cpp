@@ -100,6 +100,14 @@ DisplaySize Window::currentDisplaySize(int fallbackWidth, int fallbackHeight) co
     return {fallbackWidth, fallbackHeight};
 }
 
+DisplaySize Window::pixelSize() const
+{
+    int width = 0;
+    int height = 0;
+    SDL_GetWindowSizeInPixels(m_handle.get(), &width, &height);
+    return {width, height};
+}
+
 void Window::setIcon(const char* path)
 {
     if (SDL_Surface* icon = IMG_Load(path))

@@ -53,6 +53,7 @@ public:
     Window& operator=(const Window&) = delete;
 
     DisplaySize currentDisplaySize(int fallbackWidth, int fallbackHeight) const;
+    DisplaySize pixelSize() const;
     void setWindowSize(int width, int height);
     void setFullscreen(bool enabled);
     bool isFullscreen() const;

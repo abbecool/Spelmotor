@@ -1,3 +1,5 @@
-This template runs without external assets. Put Game-owned files here and
-load them using paths relative to the Game's working directory. Font assets
-for a future HUD should be supplied locally and must not be redistributed.
+This template runs without external assets. To enable its HUD, supply
+Heaven-Hell's `Minecraft.ttf` locally as `Minecraft.ttf` in this directory.
+The font is ignored by Git and must not be redistributed. CMake copies it
+beside the executable when building; it can also be copied directly into the
+executable's `assets` directory to enable the HUD without rebuilding.
