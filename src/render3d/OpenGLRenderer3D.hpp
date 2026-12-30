@@ -7,6 +7,7 @@
 #include <SDL3/SDL_video.h>
 
 #include <unordered_map>
+#include <thread>
 
 namespace motor
 {
@@ -42,6 +43,7 @@ class OpenGLRenderer3D final : public Renderer3D
     PassState m_previousState;
     bool m_passOpen = false;
     bool m_depthClearPending = true;
+    RenderStats3D m_stats;
     GLuint m_program = 0;
     GLint m_viewUniform = -1;
     GLint m_projectionUniform = -1;
@@ -49,8 +51,13 @@ class OpenGLRenderer3D final : public Renderer3D
     MeshHandle m_box{};
     MeshHandle m_plane{};
     std::unordered_map<std::uint32_t, Mesh> m_meshes;
+    std::uint32_t m_nextMeshId = 3;
+    std::thread::id m_rendererThread;
 
     void ensureProgram();
+    void ensureRendererContext(const char* operation) const;
+    void ensureOutsidePass(const char* operation) const;
+    static void deleteMesh(Mesh& mesh);
     Mesh upload(const Geometry3D& geometry);
     MeshHandle createPrimitive(MeshHandle& cache, std::uint32_t id,
                                Geometry3D (*makeGeometry)());
@@ -63,8 +70,11 @@ public:
     void beginFrame();
     MeshHandle createBox() override;
     MeshHandle createPlane() override;
+    MeshHandle createMesh(const Geometry3D& geometry) override;
+    void releaseMesh(MeshHandle mesh) override;
     void setCamera(const Camera3D& camera) override;
     void draw(MeshHandle mesh, const Mat4& model) override;
+    RenderStats3D stats() const override { return m_stats; }
 
 private:
     Camera3D m_camera;

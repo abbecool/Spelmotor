@@ -4,6 +4,10 @@ motor is a C++20 engine library. The directory can be built on its own or
 included by a Game with `add_subdirectory`; the consuming Game owns `main()`
 and decides how its loop updates input, simulation and drawing.
 
+See the [Fållnäs plan](docs/fallnas.md) for how a future independent Game
+can use the terrain support. The engine/Game boundary is described in
+[ADR 0004](docs/adr/0004-separate-terrain-geometry-from-game-content.md).
+
 ## Prerequisites
 
 Use CMake 3.15 or newer and a C++20 compiler. The windowed example and the
@@ -51,9 +55,6 @@ The 3D example draws a plane and colored boxes and lets you fly using the
 mouse and keyboard. Their sources, CMake files, instructions and assets are
 under `examples/minimal_2d/` and `examples/minimal_3d/`. CMake copies each
 template's assets beside its executable.
-
-See the [Fållnäs plan](docs/fallnas.md) for how a future independent Game
-will use the proposed terrain support.
 
 `MOTOR_BUILD_EXAMPLE` and `MOTOR_BUILD_EXAMPLE_3D` are independent options.
 Both default to ON for standalone builds with window and audio support and

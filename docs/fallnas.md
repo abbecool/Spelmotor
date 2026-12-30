@@ -4,7 +4,8 @@ Fållnäs is a planned low-poly historical walking simulator for PC. It will
 use motor from a separate repository. The public engine milestone
 [#22](https://github.com/abbecool/Spelmotor/issues/22) ends with a synthetic
 landscape. The work below belongs to the Game and can start once that
-demonstration works.
+demonstration is usable; the motor-side API and synthetic template are now
+documented in [`terrain-integration.md`](terrain-integration.md).
 
 ## First milestone — fly over the landscape
 
@@ -23,21 +24,21 @@ demonstration works.
    elevation and slope using neighbouring samples across chunk borders.
    Upload each Mesh, retain the Heightfield and discard temporary geometry.
 5. Fly the Spectator across the area. Verify recognizable landmarks,
-   elevation, scale and continuous borders. Compare culling on and off
-   along the same route at 1080p. Record timings and visible chunk counts
-   before considering streaming or level of detail.
+   elevation, scale and continuous borders. Compare culling on and off along
+   the same route at 1080p. Record timings and visible chunk counts before
+   considering streaming or level of detail.
 
 ## Second milestone — walk on the ground
 
 Use the retained Heightfield to investigate ground-height queries. Check
-that the player's feet follow the rendered triangles on slopes, across
-cell diagonals and at chunk boundaries. Decide how to handle the map edge,
-steep ground and water before defining movement rules. The source water
-surface gives no information about seabed depth.
+that the player's feet follow the rendered triangles on slopes, across cell
+diagonals and at chunk boundaries. Decide how to handle the map edge, steep
+ground and water before defining movement rules. The source water surface
+gives no information about seabed depth.
 
-Historical content and presentation remain Game decisions. Walking does
-not commit motor to a physics system. Propose reusable engine work separately
+Historical content and presentation remain Game decisions. Walking does not
+commit motor to a physics system. Propose reusable engine work separately
 when the Game establishes a concrete need.
 
-See [ADR 0004](adr/0004-separate-terrain-geometry-from-game-content.md)
-for the division of responsibilities.
+See [ADR 0004](adr/0004-separate-terrain-geometry-from-game-content.md) for
+the division of responsibilities.

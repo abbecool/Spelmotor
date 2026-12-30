@@ -10,13 +10,16 @@
 #include <motor/math/Mat4.hpp>
 #include <motor/render3d/Geometry3D.hpp>
 #include <motor/render3d/WorldSubmission3D.hpp>
+#include <motor/ViewFrustum3D.hpp>
 #include "../examples/minimal_3d/Spectator.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
+#include <vector>
 
 namespace
 {
@@ -293,6 +296,218 @@ void testCamera3DProjection()
             "camera view must rotate by the inverse explicit orientation");
 }
 
+void testViewFrustum3D()
+{
+    motor::Camera3D camera;
+    camera.setPerspective(90.0f, 1.0f, 10.0f);
+    const motor::ViewFrustum3D square(camera, 100, 100);
+    const auto box = [](motor::Vec3 center, motor::Vec3 halfSize) {
+        return motor::AABB3D{center - halfSize, center + halfSize};
+    };
+    require(square.intersects(box({0.0f, 0.0f, -5.0f}, {0.5f, 0.5f, 0.5f})),
+            "a box inside the camera frustum must be visible");
+    require(!square.intersects(box({-8.0f, 0.0f, -5.0f}, {0.5f, 0.5f, 0.5f})) &&
+                !square.intersects(box({8.0f, 0.0f, -5.0f}, {0.5f, 0.5f, 0.5f})) &&
+                !square.intersects(box({0.0f, -8.0f, -5.0f}, {0.5f, 0.5f, 0.5f})) &&
+                !square.intersects(box({0.0f, 8.0f, -5.0f}, {0.5f, 0.5f, 0.5f})) &&
+                !square.intersects(box({0.0f, 0.0f, -0.5f}, {0.1f, 0.1f, 0.1f})) &&
+                !square.intersects(box({0.0f, 0.0f, -12.0f}, {0.5f, 0.5f, 0.5f})),
+            "boxes wholly outside each of the six frustum planes must be invisible");
+    require(square.intersects(box({0.0f, 0.0f, -1.0f}, {0.1f, 0.1f, 0.1f})) &&
+                square.intersects(box({0.0f, 0.0f, -10.0f}, {0.1f, 0.1f, 0.1f})) &&
+                square.intersects(box({0.0f, 0.0f, 0.0f}, {20.0f, 20.0f, 20.0f})) &&
+                square.intersects(box({-1.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 0.0f})) &&
+                square.intersects(box({1.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 0.0f})) &&
+                square.intersects(box({0.0f, -1.0f, -1.0f}, {0.0f, 0.0f, 0.0f})) &&
+                square.intersects(box({0.0f, 1.0f, -1.0f}, {0.0f, 0.0f, 0.0f})) &&
+                square.intersects(box({0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 0.0f})) &&
+                square.intersects(box({0.0f, 0.0f, -10.0f}, {0.0f, 0.0f, 0.0f})),
+            "touching and enclosing boxes must remain visible");
+
+    const motor::ViewFrustum3D wide(camera, 200, 100);
+    const motor::ViewFrustum3D tall(camera, 100, 200);
+    const auto offsetBox = box({4.0f, 0.0f, -5.0f}, {0.2f, 0.2f, 0.2f});
+    require(wide.intersects(offsetBox) && !tall.intersects(offsetBox),
+            "frustum visibility must use the current viewport aspect ratio");
+
+    motor::Camera3D longCamera;
+    longCamera.setPerspective(60.0f, 0.1f, 2000.0f);
+    const motor::ViewFrustum3D longFrustum(longCamera, 1920, 1080);
+    require(longFrustum.intersects(box({0.0f, 0.0f, -1999.9f},
+                                       {0.1f, 0.1f, 0.1f})),
+            "far-plane checks must retain boxes immediately before a long camera far plane");
+
+    motor::CTransform3D transform;
+    transform.position = {3.0f, 0.0f, -5.0f};
+    transform.rotation = motor::Quaternion::fromAxisAngleDegrees(
+        {0.0f, 1.0f, 0.0f}, 45.0f);
+    transform.scale = {2.0f, 1.0f, 0.5f};
+    const auto transformed = motor::AABB3D{{-1.0f, -1.0f, -1.0f},
+                                           {1.0f, 1.0f, 1.0f}}.transformed(transform);
+    require(transformed.minimum.x < 1.3f && transformed.maximum.x > 4.7f &&
+                transformed.minimum.z < -6.7f && transformed.maximum.z > -3.3f &&
+                wide.intersects({{-1.0f, -1.0f, -1.0f}, {1.0f, 1.0f, 1.0f}}, transform),
+            "rotated nonuniformly scaled boxes must produce conservative world bounds");
+}
+
+void testHeightfieldGeometry()
+{
+    const motor::Heightfield flat{2, 2, {0.0f, 0.0f, 0.0f, 0.0f}, 2.0f};
+    const auto geometry = motor::makeHeightfieldGeometry(flat);
+    require(geometry.vertices.size() == 4 && geometry.indices.size() == 6,
+            "a 2 by 2 Heightfield must create four shared vertices and two triangles");
+    require(geometry.vertices[0].position == motor::Vec3{0.0f, 0.0f, 0.0f} &&
+                geometry.vertices[1].position == motor::Vec3{2.0f, 0.0f, 0.0f} &&
+                geometry.vertices[2].position == motor::Vec3{0.0f, 0.0f, 2.0f},
+            "Heightfield samples must start at XZ zero and advance columns X and rows Z");
+    require(geometry.indices == std::vector<std::uint32_t>{0, 2, 3, 0, 3, 1},
+            "Heightfield cells must use the consistent upward diagonal");
+    for (const auto& vertex : geometry.vertices)
+    {
+        require(vertex.color.r == 255 && vertex.color.g == 255 &&
+                    vertex.color.b == 255 && vertex.color.a == 255,
+                "Heightfield vertices must start white for Game colouring");
+    }
+
+    const motor::Heightfield rectangular{3, 2, {0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f}, 1.5f};
+    const auto rectangleGeometry = motor::makeHeightfieldGeometry(rectangular);
+    require(rectangleGeometry.vertices.size() == 6 && rectangleGeometry.indices.size() == 12 &&
+                rectangleGeometry.vertices[5].position == motor::Vec3{3.0f, 5.0f, 1.5f},
+            "rectangular Heightfields must retain row-major sample positions and cell counts");
+
+    const motor::Heightfield slope{2, 2, {1.0f, 2.0f, 3.0f, 4.0f}, 0.5f};
+    const auto sloped = motor::makeHeightfieldGeometry(slope);
+    require(sloped.vertices[3].position == motor::Vec3{0.5f, 4.0f, 0.5f} &&
+                slope.elevations == std::vector<float>{1.0f, 2.0f, 3.0f, 4.0f},
+            "Heightfield geometry must preserve elevations and source samples");
+    for (std::size_t triangle = 0; triangle < sloped.indices.size(); triangle += 3)
+    {
+        const auto& a = sloped.vertices[sloped.indices[triangle]].position;
+        const auto& b = sloped.vertices[sloped.indices[triangle + 1]].position;
+        const auto& c = sloped.vertices[sloped.indices[triangle + 2]].position;
+        require((b - a).cross(c - a).y > 0.0f,
+                "Heightfield triangles must face upward on a slope");
+    }
+
+    const auto rejects = [](motor::Heightfield field) {
+        try { (void)motor::makeHeightfieldGeometry(field); }
+        catch (const std::invalid_argument&) { return true; }
+        catch (const std::length_error&) { return true; }
+        return false;
+    };
+    require(rejects({1, 2, {0.0f, 0.0f}, 1.0f}),
+            "Heightfield must reject fewer than two samples per axis");
+    require(rejects({2, 2, {0.0f, 0.0f, 0.0f}, 1.0f}),
+            "Heightfield must reject a sample count mismatch");
+    require(rejects({2, 2, {0.0f, 0.0f, 0.0f, 0.0f}, 0.0f}),
+            "Heightfield must reject non-positive spacing");
+    require(rejects({3, 2, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+                     std::numeric_limits<float>::max()}),
+            "Heightfield must reject positions that overflow finite coordinates");
+    require(rejects({2, 2, {0.0f, 0.0f, std::numeric_limits<float>::infinity(), 0.0f}, 1.0f}),
+            "Heightfield must reject non-finite elevations");
+    require(rejects({std::numeric_limits<std::size_t>::max(), 2, {}, 1.0f}),
+            "Heightfield must reject sample dimension overflow");
+}
+
+void testHeightfieldChunks()
+{
+    std::vector<float> elevations(101 * 101, 0.0f);
+    const motor::Heightfield field{101, 101, elevations, 1.0f};
+    const auto chunks = motor::makeHeightfieldChunks(field);
+    require(chunks.size() == 1 && chunks[0].geometry.vertices.size() == 10201 &&
+                chunks[0].geometry.indices.size() == 60000,
+            "a 100 cell square must produce one chunk with 10,201 vertices and 20,000 triangles");
+    require(chunks[0].placement == motor::Vec3{0.0f, 0.0f, 0.0f} &&
+                chunks[0].bounds.minimum == motor::Vec3{0.0f, 0.0f, 0.0f} &&
+                chunks[0].bounds.maximum == motor::Vec3{100.0f, 0.0f, 100.0f},
+            "a flat chunk must report its origin placement and tight local bounds");
+
+    elevations.assign(251 * 251, 0.0f);
+    const motor::Heightfield larger{251, 251, elevations, 1.0f};
+    const auto nineChunks = motor::makeHeightfieldChunks(larger);
+    require(nineChunks.size() == 9,
+            "a 250 cell square with default 100 cell chunks must produce nine chunks");
+    const auto selected = motor::makeHeightfieldChunk(larger, 2, 1);
+    require(selected.placement == motor::Vec3{200.0f, 0.0f, 100.0f} &&
+                selected.geometry.vertices.size() == 5151 &&
+                selected.bounds.maximum == motor::Vec3{50.0f, 0.0f, 100.0f},
+            "an edge chunk must preserve partial dimensions, relative placement and tight bounds");
+    const auto& selectedFromBatch = nineChunks[5];
+    require(selected.geometry.indices == selectedFromBatch.geometry.indices &&
+                selected.geometry.vertices.size() == selectedFromBatch.geometry.vertices.size() &&
+                selected.geometry.vertices.back().position ==
+                    selectedFromBatch.geometry.vertices.back().position &&
+                selected.placement == selectedFromBatch.placement &&
+                selected.bounds.minimum == selectedFromBatch.bounds.minimum &&
+                selected.bounds.maximum == selectedFromBatch.bounds.maximum,
+            "single and batch generation must return equivalent chunk results");
+    const auto& left = nineChunks[1];
+    const auto& right = nineChunks[2];
+    require(left.placement.x + left.geometry.vertices[100].position.x ==
+                right.placement.x + right.geometry.vertices[0].position.x,
+            "adjacent chunks must share world-space border positions");
+    require(std::vector<std::uint32_t>(left.geometry.indices.begin(),
+                                       left.geometry.indices.begin() + 6) ==
+                std::vector<std::uint32_t>{0, 101, 102, 0, 102, 1},
+            "chunk cells must preserve the Heightfield diagonal and upward winding");
+
+    bool rejectedZeroSize = false;
+    bool rejectedMissingChunk = false;
+    try { (void)motor::makeHeightfieldChunk(larger, 0, 0, 0); }
+    catch (const std::invalid_argument&) { rejectedZeroSize = true; }
+    try { (void)motor::makeHeightfieldChunk(larger, 3, 0); }
+    catch (const std::out_of_range&) { rejectedMissingChunk = true; }
+    require(rejectedZeroSize && rejectedMissingChunk,
+            "chunk generation must reject invalid sizes and out-of-grid chunk requests");
+
+    const motor::Heightfield slope{3, 3, {-2.0f, -1.0f, 0.0f,
+                                          1.0f, 2.0f, 3.0f,
+                                          4.0f, 5.0f, 6.0f},
+                                   0.5f};
+    const auto slopeChunks = motor::makeHeightfieldChunks(slope, 1);
+    require(slopeChunks.size() == 4 &&
+                slopeChunks[0].bounds.minimum == motor::Vec3{0.0f, -2.0f, 0.0f} &&
+                slopeChunks[0].bounds.maximum == motor::Vec3{0.5f, 2.0f, 0.5f} &&
+                slopeChunks[3].bounds.minimum.y == 2.0f &&
+                slopeChunks[3].bounds.maximum.y == 6.0f,
+            "sloped partial chunks must report tight local bounds from their shared samples");
+
+    const motor::Heightfield fractional{9, 3, std::vector<float>(27, 0.0f), 0.1f};
+    const auto fractionalChunks = motor::makeHeightfieldChunks(fractional, 1);
+    const auto fractionalWhole = motor::makeHeightfieldGeometry(fractional);
+    for (std::size_t chunkIndex = 0; chunkIndex < fractionalChunks.size(); ++chunkIndex)
+    {
+        const auto& chunk = fractionalChunks[chunkIndex];
+        const auto chunkColumn = chunkIndex % 8;
+        const auto chunkRow = chunkIndex / 8;
+        const auto globalColumn = chunkColumn;
+        const auto globalRow = chunkRow;
+        const auto wholePosition = fractionalWhole.vertices[
+            globalRow * fractional.columns + globalColumn].position;
+        const auto reconstructedX = chunk.placement.x + chunk.geometry.vertices[0].position.x;
+        const auto reconstructedZ = chunk.placement.z + chunk.geometry.vertices[0].position.z;
+        require(reconstructedX == wholePosition.x && reconstructedZ == wholePosition.z,
+                "fractional chunk borders must reconstruct the same global sample position");
+        require(chunk.bounds.maximum.x == chunk.geometry.vertices[1].position.x &&
+                    chunk.bounds.maximum.z == chunk.geometry.vertices[2].position.z,
+                "fractional chunk bounds must include their actual final sample offsets");
+        if (chunkColumn + 1 < 8)
+        {
+            const auto& right = fractionalChunks[chunkIndex + 1];
+            const auto leftEdge = chunk.geometry.vertices[1].position.x + chunk.placement.x;
+            require(leftEdge == right.placement.x,
+                    "fractional adjacent chunk edges must meet without a crack");
+        }
+        if (chunkRow + 1 < 2)
+        {
+            const auto& below = fractionalChunks[chunkIndex + 8];
+            const auto bottomEdge = chunk.geometry.vertices[2].position.z + chunk.placement.z;
+            require(bottomEdge == below.placement.z,
+                    "fractional adjacent chunk rows must meet without a crack");
+        }
+    }
+}
 void testPrimitiveGeometry()
 {
     const auto requireTrianglesAreValid = [](const motor::Geometry3D& geometry,
@@ -469,6 +684,78 @@ void testWorld3DSubmission()
             "removing one shared mesh instance must update later submissions");
 }
 
+void testWorld3DVisibilitySubmission()
+{
+    motor::ECS<> world;
+    motor::Camera3D camera;
+    const motor::ViewFrustum3D frustum(camera, 100, 100);
+
+    const auto visible = world.addEntity();
+    motor::CTransform3D visibleTransform;
+    visibleTransform.position = {0.0f, 0.0f, -5.0f};
+    world.addComponent<motor::CTransform3D>(visible, visibleTransform);
+    world.addComponent<motor::CMesh>(visible, motor::MeshHandle{101});
+    world.addComponent<motor::CBounds3D>(visible,
+        motor::CBounds3D{{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
+
+    const auto outside = world.addEntity();
+    motor::CTransform3D outsideTransform;
+    outsideTransform.position = {100.0f, 0.0f, -5.0f};
+    world.addComponent<motor::CTransform3D>(outside, outsideTransform);
+    world.addComponent<motor::CMesh>(outside, motor::MeshHandle{102});
+    world.addComponent<motor::CBounds3D>(outside,
+        motor::CBounds3D{{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
+
+    const auto crossing = world.addEntity();
+    motor::CTransform3D crossingTransform;
+    crossingTransform.position = {3.0f, 0.0f, -5.0f};
+    crossingTransform.scale = {2.0f, 1.0f, 1.0f};
+    crossingTransform.rotation = motor::Quaternion::fromAxisAngleDegrees(
+        {0.0f, 1.0f, 0.0f}, 30.0f);
+    world.addComponent<motor::CTransform3D>(crossing, crossingTransform);
+    world.addComponent<motor::CMesh>(crossing, motor::MeshHandle{103});
+    world.addComponent<motor::CBounds3D>(crossing,
+        motor::CBounds3D{{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
+
+    const auto unbounded = world.addEntity();
+    motor::CTransform3D unboundedTransform;
+    unboundedTransform.position = {100.0f, 0.0f, -5.0f};
+    world.addComponent<motor::CTransform3D>(unbounded, unboundedTransform);
+    world.addComponent<motor::CMesh>(unbounded, motor::MeshHandle{104});
+
+    Recording3DDrawTarget target;
+    motor::submitWorld3D(world, target);
+    require(target.submissions.size() == 4,
+            "default world submission must remain unfiltered");
+
+    target.submissions.clear();
+    motor::submitWorld3D(world, target, frustum);
+    require(target.submissions.size() == 3,
+            "filtered submission must skip excluded bounds and keep unbounded entities");
+    const auto hasMesh = [&target](std::uint32_t handle) {
+        return std::any_of(target.submissions.begin(), target.submissions.end(),
+            [handle](const auto& submission) {
+                return submission.mesh == motor::MeshHandle{handle};
+            });
+    };
+    require(hasMesh(101) && hasMesh(103) && hasMesh(104) && !hasMesh(102),
+            "filtered submission must retain inside, transformed crossing and unbounded meshes");
+    const auto moved = std::find_if(target.submissions.begin(), target.submissions.end(),
+        [](const auto& submission) {
+            return submission.mesh == motor::MeshHandle{103};
+        });
+    require(moved != target.submissions.end() &&
+                moved->model.transformPoint({0, 0, 0}).x == 3.0f,
+            "filtered submission must preserve the current transformed model matrix");
+
+    outsideTransform.position = {0.0f, 0.0f, -5.0f};
+    world.getComponent<motor::CTransform3D>(outside) = outsideTransform;
+    target.submissions.clear();
+    motor::submitWorld3D(world, target, frustum);
+    require(target.submissions.size() == 4 && hasMesh(102),
+            "filtered submission must use an entity's current transform");
+}
+
 void testSpectatorControls()
 {
     example3d::SpectatorControls controls;
@@ -565,10 +852,14 @@ int main()
         testMat4();
         testTransform3D();
         testCamera3DProjection();
+        testViewFrustum3D();
         testPrimitiveGeometry();
+        testHeightfieldGeometry();
+        testHeightfieldChunks();
         testRandomArray();
         testSharedMeshHandle();
         testWorld3DSubmission();
+        testWorld3DVisibilitySubmission();
         testSpectatorControls();
     }
     catch (const std::exception& error)
