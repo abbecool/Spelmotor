@@ -294,13 +294,30 @@ int main()
     bool protectedPrimitiveRejected = false;
     try { pass.releaseMesh(pass.createBox()); }
     catch (const std::invalid_argument&) { protectedPrimitiveRejected = true; }
-    test::require(protectedPrimitiveRejected, "cached primitive was released");
+    bool protectedPlaneRejected = false;
+    try { pass.releaseMesh(pass.createPlane()); }
+    catch (const std::invalid_argument&) { protectedPlaneRejected = true; }
+    test::require(protectedPrimitiveRejected && protectedPlaneRejected,
+                  "cached box or plane was released");
     bool passCreationRejected = false;
     pass.beginPass();
     try { (void)pass.createMesh(motor::Geometry3D{{{{0.0f, 0.0f, 0.0f}, {255, 255, 255, 255}}}, {0, 0, 0}}); }
     catch (const std::logic_error&) { passCreationRejected = true; }
     pass.endPass();
     test::require(passCreationRejected, "custom mesh creation inside a 3D pass was accepted");
+    const auto releaseProbe = pass.createMesh(motor::Geometry3D{
+        {{{0.0f, 0.0f, -3.0f}, {255, 255, 255, 255}},
+         {{0.5f, 0.0f, -3.0f}, {255, 255, 255, 255}},
+         {{0.0f, 0.5f, -3.0f}, {255, 255, 255, 255}}}, {0, 1, 2}});
+    bool passReleaseRejected = false;
+    pass.beginPass();
+    try { pass.releaseMesh(releaseProbe); }
+    catch (const std::logic_error& error) {
+        passReleaseRejected = std::string(error.what()).find("outside a 3D pass") !=
+                              std::string::npos;
+    }
+    pass.endPass();
+    test::require(passReleaseRejected, "custom mesh release inside a 3D pass was not descriptively rejected");
     bool wrongThreadRejected = false;
     std::thread worker([&] {
         try { (void)pass.createMesh(motor::Geometry3D{{{{0.0f, 0.0f, 0.0f}, {255, 255, 255, 255}}}, {0, 0, 0}}); }
@@ -308,6 +325,29 @@ int main()
     });
     worker.join();
     test::require(wrongThreadRejected, "custom mesh creation on another thread was accepted");
+    bool releaseWrongThreadRejected = false;
+    std::thread releaseWorker([&] {
+        try { pass.releaseMesh(releaseProbe); }
+        catch (const std::logic_error& error) {
+            releaseWrongThreadRejected = std::string(error.what()).find("renderer thread") !=
+                                         std::string::npos;
+        }
+    });
+    releaseWorker.join();
+    test::require(releaseWrongThreadRejected,
+                  "custom mesh release on another thread was not descriptively rejected");
+    pass.releaseMesh(releaseProbe);
+    const auto expectInvalidRelease = [&pass](motor::MeshHandle handle, const char* expected) {
+        bool rejected = false;
+        try { pass.releaseMesh(handle); }
+        catch (const std::invalid_argument& error) {
+            rejected = std::string(error.what()).find(expected) != std::string::npos;
+        }
+        test::require(rejected, "invalid mesh release was not descriptively rejected");
+    };
+    expectInvalidRelease(releaseProbe, "live mesh");
+    expectInvalidRelease(motor::MeshHandle{0xfedcba98u}, "live mesh");
+    expectInvalidRelease(motor::MeshHandle{0}, "live mesh");
     motor::Geometry3D custom;
     custom.vertices.resize(65537, {{100.0f, 100.0f, 100.0f}, {12, 210, 80, 255}});
     custom.vertices[65534] = {{-0.8f, -0.8f, -3.0f}, {12, 210, 80, 255}};
@@ -350,6 +390,28 @@ int main()
          {{0.0f, 0.5f, -3.0f}, {210, 40, 100, 255}}}, {0, 1, 2}});
     test::require(afterRelease.value != sharedCustomMesh.value, "released mesh identifier was reused");
     pass.releaseMesh(afterRelease);
+    engine.beginFrame({17, 29, 43, 255});
+    pass.beginPass();
+    pass.draw(customMesh, motor::Mat4::identity());
+    pass.endPass();
+    const auto [survivorWidth, survivorHeight] = drawableSize();
+    const auto survivorImage = readPixels(survivorWidth, survivorHeight, GL_BACK);
+    engine.endFrame();
+    test::require(countColor(survivorImage, {12, 210, 80}) > 100,
+                  "releasing one custom mesh affected an unrelated live mesh");
+    std::vector<std::uint32_t> retiredIdentifiers;
+    for (int i = 0; i < 128; ++i)
+    {
+        const auto temporary = pass.createMesh(motor::Geometry3D{
+            {{{0.0f, 0.0f, -3.0f}, {30, 200, 220, 255}},
+             {{0.5f, 0.0f, -3.0f}, {30, 200, 220, 255}},
+             {{0.0f, 0.5f, -3.0f}, {30, 200, 220, 255}}}, {0, 1, 2}});
+        test::require(std::find(retiredIdentifiers.begin(), retiredIdentifiers.end(),
+                                temporary.value) == retiredIdentifiers.end(),
+                      "repeated mesh creation reused a retired identifier");
+        retiredIdentifiers.push_back(temporary.value);
+        pass.releaseMesh(temporary);
+    }
     motor::Camera3D camera;
     const auto twoBoxes = drawBoxes(engine, pass, box, camera);
     constexpr Rgb green{70, 180, 90};
