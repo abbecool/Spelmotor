@@ -157,6 +157,15 @@ void unloadTerrain(motor::Renderer3D& renderer, motor::ECS<>& world,
     scene = {};
 }
 
+void shutdownGame(motor::Renderer3D& renderer, motor::ECS<>& terrain,
+                  TerrainScene& terrainScene)
+{
+    if (!terrainScene.meshes.empty() || !terrainScene.entities.empty())
+        unloadTerrain(renderer, terrain, terrainScene);
+    // Box and plane handles are renderer-owned protected primitives. Their
+    // resources are reclaimed by Renderer3D destruction with the GL context.
+}
+
 void drawScene(motor::Engine& game, motor::ECS<>& playground,
                motor::ECS<>& terrain, example3d::SpectatorControls& spectator,
                bool inTerrain, bool culling)
@@ -214,8 +223,11 @@ bool runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
             throw std::runtime_error("Playground did not restore its 11 drawables");
         game.endFrame();
     }
-    std::cout << "GL smoke passed: 2 terrain loads, 100 draws and 2,000,000 triangles each, "
-                 "2 culled views and 2 playground returns.\n";
+    auto activeScene = loadTerrain(renderer, field, terrain);
+    shutdownGame(renderer, terrain, activeScene);
+    std::cout << "GL smoke passed: 2 terrain draw cycles, 100 draws and 2,000,000 "
+                 "triangles each, 2 culled views, 2 playground returns and active "
+                 "terrain shutdown.\n";
     return true;
 }
 } // namespace
@@ -282,6 +294,7 @@ int main(int argc, char** argv)
     if (smoke)
     {
         runSmoke(game, renderer, playground, terrain, spectator, landscape);
+        shutdownGame(renderer, terrain, terrainScene);
         return 0;
     }
 
@@ -380,8 +393,6 @@ int main(int argc, char** argv)
             game.endFrame();
         }
     }
-    unloadTerrain(renderer, terrain, terrainScene);
-    renderer.releaseMesh(box);
-    renderer.releaseMesh(plane);
+    shutdownGame(renderer, terrain, terrainScene);
     return 0;
 }
