@@ -3,6 +3,7 @@
 #include <motor/InputCode.hpp>
 #include <memory>
 #include <optional>
+#include <string>
 
 struct SDL_Window;
 
@@ -55,6 +56,8 @@ public:
     DisplaySize currentDisplaySize(int fallbackWidth, int fallbackHeight) const;
     DisplaySize pixelSize() const;
     void setWindowSize(int width, int height);
+    void setWindowTitle(const char* title);
+    void setWindowTitle(const std::string& title);
     void setFullscreen(bool enabled);
     bool isFullscreen() const;
     void setMouseCapture(bool captured);

@@ -141,6 +141,34 @@ VS Code, or `build/assets/Minecraft.ttf` for a command-line launch from the
 repository root. The 3D template checks the working directory and executable
 directory. Without the font it prints a setup hint and flight still works.
 
+## Minimal 3D terrain Scene smoke
+
+The 3D template's `--smoke` mode exercises the same terrain loading,
+submission, culling and cleanup functions as interactive T scene switching.
+It uses a real OpenGL context and public ECS/Renderer3D queries. On Windows,
+configure with the toolchain above and run:
+
+```powershell
+cmake -S . -B build/t30 -G Ninja -DCMAKE_BUILD_TYPE=Debug `
+  -DCMAKE_CXX_COMPILER='C:/msys64/ucrt64/bin/g++.exe' `
+  -DCMAKE_MAKE_PROGRAM='C:/msys64/ucrt64/bin/ninja.exe' `
+  -DMOTOR_BUILD_TESTS=ON -DMOTOR_BUILD_EXAMPLE=OFF -DMOTOR_BUILD_EXAMPLE_3D=ON
+cmake --build build/t30
+ctest --test-dir build/t30 --output-on-failure
+build/t30/motor_minimal_game_3d.exe --smoke --no-font
+```
+
+Each of two cycles loads and releases 100 terrain entities and 100 Meshes.
+The no-culling pass must report 100 draws and 2,000,000 triangles; a known
+camera pose at (500, 90, 500) must draw some but fewer than 100 chunks; the
+playground return must report 11 draws. The first smoke run exposed a harness
+error because stats are per-frame and the test had not started a new frame for
+each scene. Adding the expected `beginFrame`/`endFrame` boundaries made the
+public count checks pass. Both `--smoke --no-font` and the font-enabled
+`--smoke` path passed on Windows with OpenGL 3.3. The latter used a temporary
+system TTF in the ignored build output directory; no font was added to the
+repository. The complete configured CTest suite passed 8/8.
+
 ## Launch and remaining gaps
 
 At `421bee5`, only one VS Code launch profile existed. The final candidate has

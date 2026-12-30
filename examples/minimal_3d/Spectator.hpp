@@ -45,7 +45,7 @@ public:
         return false;
     }
 
-    void update(float deltaSeconds)
+    void update(float deltaSeconds, float speed = 5.0f, bool fast = false)
     {
         motor::Vec3 horizontal{};
         if (held(motor::InputCode::W)) horizontal.z -= 1.0f;
@@ -61,8 +61,7 @@ public:
         if (held(motor::InputCode::LeftShift) || held(motor::InputCode::RightShift))
             movement.y -= 1.0f;
 
-        constexpr float speed = 5.0f;
-        position_ += movement.norm() * (speed * deltaSeconds);
+        position_ += movement.norm() * ((fast ? speed * 5.0f : speed) * deltaSeconds);
     }
 
     motor::Camera3D camera() const
@@ -74,8 +73,10 @@ public:
     }
 
     const motor::Vec3& position() const { return position_; }
+    void setPosition(motor::Vec3 position) { position_ = position; }
     float pitchDegrees() const { return pitchDegrees_; }
     bool captured() const { return captured_; }
+    bool fast() const { return held(motor::InputCode::LeftCtrl); }
 
 private:
     bool release()
