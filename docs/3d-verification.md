@@ -1,0 +1,86 @@
+# First playable verification
+
+Final candidate: motor `437df2110b6ad450a9e1f43dc5cc0785a51076a8`. The build and
+runtime checks below used `b103922240b1854490a802ac1c0e91c3e31f4f88`; the
+final follow-up only changed `examples/minimal_3d/README.md` to clarify local
+font setup and resize checks.
+Windows checks used MSYS2 UCRT64, GNU C++ 16.1.0, CMake and Ninja. The Linux
+checks remain open: the available WSL launch failed with
+`REGDB_E_CLASSNOTREG`.
+
+## Repeatable checks
+
+Fresh Windows template build:
+
+```powershell
+$env:PATH = 'C:\msys64\ucrt64\bin;' + $env:PATH
+cmake -S . -B build/template21 -G Ninja -DCMAKE_BUILD_TYPE=Debug `
+  -DCMAKE_CXX_COMPILER='C:/msys64/ucrt64/bin/g++.exe' `
+  -DCMAKE_MAKE_PROGRAM='C:/msys64/ucrt64/bin/ninja.exe' `
+  -DMOTOR_BUILD_TESTS=OFF -DMOTOR_BUILD_EXAMPLE=ON -DMOTOR_BUILD_EXAMPLE_3D=ON
+cmake --build build/template21 --target motor_minimal_game motor_minimal_game_3d
+```
+
+Result: both template executables built successfully (22 Ninja actions).
+The engine-only build with window, audio and examples disabled also passed
+CTest 2/2 after `--clean-first`. The integrated candidate passed CTest 8/8,
+including the public consumer, input and 3D depth ordering checks.
+
+An embedded wrapper project (`project(verify LANGUAGES CXX)` and
+`add_subdirectory(../.. motor)`) configured successfully with
+`MOTOR_BUILD_TESTS`, `MOTOR_BUILD_EXAMPLE` and `MOTOR_BUILD_EXAMPLE_3D` off.
+It exposed the `motor` library without adding template or test executables.
+
+Heaven-Hell compatibility used an isolated temporary tree made from the
+tracked Heaven-Hell revision `637878888cdbf40db779a3fb01c1ffc4abf37521` and a
+local motor archive at the candidate revision above. The original
+`C:\repos\Heaven-Hell` submodule pin stayed at
+`2bb875bf528182ec16529e879f0df0068fdbee85`.
+
+```powershell
+$env:PATH = 'C:\msys64\ucrt64\bin;' + $env:PATH
+cmake -S $env:TEMP\heavenhell-21-final -B $env:TEMP\heavenhell-21-final\build `
+  -G Ninja -DCMAKE_BUILD_TYPE=Debug `
+  -DCMAKE_CXX_COMPILER='C:/msys64/ucrt64/bin/g++.exe' `
+  -DCMAKE_MAKE_PROGRAM='C:/msys64/ucrt64/bin/ninja.exe' `
+  -DHEAVENHELL_BUILD_GAME=ON -DBUILD_TESTING=OFF
+cmake --build $env:TEMP\heavenhell-21-final\build
+```
+
+Result: Heaven-Hell compiled and linked in 47 Ninja actions. Its unmodified
+executable stayed alive for a 2 second startup smoke. A separate local probe
+executable wrapped `SDL_GL_SwapWindow` and captured the menu at 250 ms and
+gameplay at 1.5 seconds. The menu showed title and button sprites with labels;
+clicking NEW GAME at scaled coordinates (64, 64) opened gameplay, where hearts,
+terrain sprites and counter text were visible. Holding D for about 700 ms
+scrolled the view about 64 pixels. The probe and local motor copy stayed in the
+temporary tree and did not change Heaven-Hell's pin.
+
+## Input and rendering observations
+
+SDL event injection and framebuffer captures in the minimal 2D Game showed a
+`D` press moving the sprite from (320, 180) to (386, 180). The position held
+after key release and a window resize from 640x360 to 720x400.
+
+In the 3D Game, captures at 960x600, 800x480 and 560x360 showed the local-font
+controls and FPS overlay. A click captured the mouse; a 285-pixel relative
+mouse movement changed the view; W moved the spectator; focus loss released
+capture. The captured FPS advanced from 0 to 187 and then 252. The HUD remained
+visible over the plane and boxes. Depth ordering was verified in the renderer
+tests.
+
+The HUD font is optional and stays local: copy Heaven-Hell's
+`assets/fonts/Minecraft.ttf` to `examples/minimal_3d/assets/Minecraft.ttf` for
+VS Code, or `build/assets/Minecraft.ttf` for a command-line launch from the
+repository root. The 3D template checks the working directory and executable
+directory. Without the font it prints a setup hint and flight still works.
+
+## Launch and remaining gaps
+
+At `421bee5`, only one VS Code launch profile existed. The final candidate has
+separate build and launch profiles for both templates. Their dependency graphs
+were parsed, task commands and arguments were expanded, and the two programs
+launched with their configured working directories and expected window titles.
+Debugger breakpoints reached SDL presentation in both profiles. The actual
+VS Code F5 interaction was not automated. Linux build and launch behavior
+remains unverified.
