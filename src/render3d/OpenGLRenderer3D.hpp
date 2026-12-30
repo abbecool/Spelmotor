@@ -43,6 +43,7 @@ class OpenGLRenderer3D final : public Renderer3D
     PassState m_previousState;
     bool m_passOpen = false;
     bool m_depthClearPending = true;
+    RenderStats3D m_stats;
     GLuint m_program = 0;
     GLint m_viewUniform = -1;
     GLint m_projectionUniform = -1;
@@ -70,6 +71,7 @@ public:
     void releaseMesh(MeshHandle mesh) override;
     void setCamera(const Camera3D& camera) override;
     void draw(MeshHandle mesh, const Mat4& model) override;
+    RenderStats3D stats() const override { return m_stats; }
 
 private:
     Camera3D m_camera;
