@@ -127,6 +127,16 @@ void Window::setWindowSize(int width, int height)
     SDL_SetWindowSize(m_handle.get(), width, height);
 }
 
+void Window::setWindowTitle(const char* title)
+{
+    SDL_SetWindowTitle(m_handle.get(), title);
+}
+
+void Window::setWindowTitle(const std::string& title)
+{
+    setWindowTitle(title.c_str());
+}
+
 void Window::setFullscreen(bool enabled)
 {
     SDL_SetWindowFullscreen(m_handle.get(), enabled);
