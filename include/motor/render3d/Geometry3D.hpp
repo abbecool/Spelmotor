@@ -1,8 +1,10 @@
 #pragma once
 
 #include <motor/RenderTypes.hpp>
+#include <motor/ViewFrustum3D.hpp>
 #include <motor/math/Vec3.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -81,9 +83,18 @@ struct Heightfield
     float spacing = 1.0f;
 };
 
-// Converts a Game-owned Heightfield into white, indexed geometry in local space.
-// The source elevations remain owned and unchanged by the caller.
-inline Geometry3D makeHeightfieldGeometry(const Heightfield& heightfield)
+// A renderer-independent Terrain chunk. Geometry and bounds are local to the
+// chunk; placement is the chunk origin in the Heightfield's coordinate space.
+struct TerrainChunk
+{
+    Geometry3D geometry;
+    Vec3 placement;
+    AABB3D bounds;
+};
+
+namespace detail
+{
+inline void validateHeightfield(const Heightfield& heightfield)
 {
     if (heightfield.columns < 2 || heightfield.rows < 2)
     {
@@ -113,7 +124,6 @@ inline Geometry3D makeHeightfieldGeometry(const Heightfield& heightfield)
     {
         throw std::length_error("Heightfield geometry exceeds supported index counts");
     }
-
     for (const float elevation : heightfield.elevations)
     {
         if (!std::isfinite(elevation))
@@ -127,6 +137,135 @@ inline Geometry3D makeHeightfieldGeometry(const Heightfield& heightfield)
     {
         throw std::length_error("Heightfield positions exceed the supported coordinate range");
     }
+}
+
+// Generates one chunk by zero-based chunk column and row. The default chunk
+// spans at most 100 cells on either axis and retains a shared edge sample.
+inline TerrainChunk makeHeightfieldChunkValidated(const Heightfield& heightfield,
+                                                  std::size_t chunkColumn,
+                                                  std::size_t chunkRow,
+                                                  std::size_t chunkSize)
+{
+    if (chunkSize == 0)
+    {
+        throw std::invalid_argument("Heightfield chunk size must be positive");
+    }
+    const std::size_t cellsX = heightfield.columns - 1;
+    const std::size_t cellsZ = heightfield.rows - 1;
+    const std::size_t chunksX = (cellsX - 1) / chunkSize + 1;
+    const std::size_t chunksZ = (cellsZ - 1) / chunkSize + 1;
+    if (chunkColumn >= chunksX || chunkRow >= chunksZ)
+    {
+        throw std::out_of_range("Heightfield chunk coordinates are outside the grid");
+    }
+
+    const std::size_t startColumn = chunkColumn * chunkSize;
+    const std::size_t startRow = chunkRow * chunkSize;
+    const std::size_t chunkColumns = std::min(chunkSize, cellsX - startColumn) + 1;
+    const std::size_t chunkRows = std::min(chunkSize, cellsZ - startRow) + 1;
+    if (chunkColumns > std::numeric_limits<std::uint32_t>::max() / chunkRows)
+    {
+        throw std::length_error("Heightfield chunk exceeds supported index counts");
+    }
+    const std::size_t vertexCount = chunkColumns * chunkRows;
+    const std::size_t cellCount = (chunkColumns - 1) * (chunkRows - 1);
+    if (cellCount > std::numeric_limits<std::size_t>::max() / 6)
+    {
+        throw std::length_error("Heightfield chunk exceeds supported index counts");
+    }
+
+    TerrainChunk chunk;
+    chunk.placement = {static_cast<float>(startColumn) * heightfield.spacing,
+                       0.0f,
+                       static_cast<float>(startRow) * heightfield.spacing};
+    if (!std::isfinite(chunk.placement.x) || !std::isfinite(chunk.placement.z))
+    {
+        throw std::length_error("Heightfield chunk placement exceeds the supported coordinate range");
+    }
+    chunk.geometry.vertices.reserve(vertexCount);
+    chunk.geometry.indices.reserve(cellCount * 6);
+    constexpr Color white{255, 255, 255, 255};
+    float minY = std::numeric_limits<float>::max();
+    float maxY = std::numeric_limits<float>::lowest();
+    for (std::size_t row = 0; row < chunkRows; ++row)
+    {
+        for (std::size_t column = 0; column < chunkColumns; ++column)
+        {
+            const float x = static_cast<float>(column) * heightfield.spacing;
+            const float z = static_cast<float>(row) * heightfield.spacing;
+            const float elevation = heightfield.elevations[
+                (startRow + row) * heightfield.columns + startColumn + column];
+            minY = std::min(minY, elevation);
+            maxY = std::max(maxY, elevation);
+            chunk.geometry.vertices.push_back({{x, elevation, z}, white});
+        }
+    }
+    for (std::size_t row = 0; row + 1 < chunkRows; ++row)
+    {
+        for (std::size_t column = 0; column + 1 < chunkColumns; ++column)
+        {
+            const auto upperLeft = static_cast<std::uint32_t>(row * chunkColumns + column);
+            const auto upperRight = upperLeft + 1;
+            const auto lowerLeft = static_cast<std::uint32_t>((row + 1) * chunkColumns + column);
+            const auto lowerRight = lowerLeft + 1;
+            chunk.geometry.indices.insert(chunk.geometry.indices.end(),
+                                          {upperLeft, lowerLeft, lowerRight,
+                                           upperLeft, lowerRight, upperRight});
+        }
+    }
+    chunk.bounds = {{0.0f, minY, 0.0f},
+                    {static_cast<float>(chunkColumns - 1) * heightfield.spacing,
+                     maxY,
+                     static_cast<float>(chunkRows - 1) * heightfield.spacing}};
+    return chunk;
+}
+} // namespace detail
+
+inline TerrainChunk makeHeightfieldChunk(const Heightfield& heightfield,
+                                         std::size_t chunkColumn,
+                                         std::size_t chunkRow,
+                                         std::size_t chunkSize = 100)
+{
+    detail::validateHeightfield(heightfield);
+    return detail::makeHeightfieldChunkValidated(heightfield, chunkColumn, chunkRow, chunkSize);
+}
+
+// Generates chunks in row-major order (chunk columns vary fastest).
+inline std::vector<TerrainChunk> makeHeightfieldChunks(const Heightfield& heightfield,
+                                                        std::size_t chunkSize = 100)
+{
+    detail::validateHeightfield(heightfield);
+    if (chunkSize == 0)
+    {
+        throw std::invalid_argument("Heightfield chunk size must be positive");
+    }
+    const std::size_t chunksX = (heightfield.columns - 2) / chunkSize + 1;
+    const std::size_t chunksZ = (heightfield.rows - 2) / chunkSize + 1;
+    if (chunksX > std::numeric_limits<std::size_t>::max() / chunksZ)
+    {
+        throw std::length_error("Heightfield chunk count overflow");
+    }
+    std::vector<TerrainChunk> chunks;
+    chunks.reserve(chunksX * chunksZ);
+    for (std::size_t row = 0; row < chunksZ; ++row)
+    {
+        for (std::size_t column = 0; column < chunksX; ++column)
+        {
+            chunks.push_back(detail::makeHeightfieldChunkValidated(
+                heightfield, column, row, chunkSize));
+        }
+    }
+    return chunks;
+}
+
+// Converts a Game-owned Heightfield into white, indexed geometry in local space.
+// The source elevations remain owned and unchanged by the caller.
+inline Geometry3D makeHeightfieldGeometry(const Heightfield& heightfield)
+{
+    detail::validateHeightfield(heightfield);
+
+    const std::size_t vertexCount = heightfield.columns * heightfield.rows;
+    const std::size_t cellCount = (heightfield.columns - 1) * (heightfield.rows - 1);
 
     Geometry3D geometry;
     geometry.vertices.reserve(vertexCount);
