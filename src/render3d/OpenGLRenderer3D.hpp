@@ -7,6 +7,7 @@
 #include <SDL3/SDL_video.h>
 
 #include <unordered_map>
+#include <thread>
 
 namespace motor
 {
@@ -49,6 +50,8 @@ class OpenGLRenderer3D final : public Renderer3D
     MeshHandle m_box{};
     MeshHandle m_plane{};
     std::unordered_map<std::uint32_t, Mesh> m_meshes;
+    std::uint32_t m_nextMeshId = 3;
+    std::thread::id m_rendererThread;
 
     void ensureProgram();
     Mesh upload(const Geometry3D& geometry);
@@ -63,6 +66,8 @@ public:
     void beginFrame();
     MeshHandle createBox() override;
     MeshHandle createPlane() override;
+    MeshHandle createMesh(const Geometry3D& geometry) override;
+    void releaseMesh(MeshHandle mesh) override;
     void setCamera(const Camera3D& camera) override;
     void draw(MeshHandle mesh, const Mat4& model) override;
 
