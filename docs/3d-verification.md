@@ -21,30 +21,55 @@ cmake -S . -B build/template21 -G Ninja -DCMAKE_BUILD_TYPE=Debug `
 cmake --build build/template21 --target motor_minimal_game motor_minimal_game_3d
 ```
 
-Result: both template executables built successfully (22 Ninja actions).
+Both template executables built successfully (22 Ninja actions).
+
+Run the regression suites from the repository root with the same PATH.
+
+```powershell
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build -j 4
+ctest --test-dir build --output-on-failure
+cmake -S . -B build/free21 -G Ninja -DMOTOR_BUILD_WINDOW=OFF -DMOTOR_BUILD_AUDIO=OFF -DMOTOR_BUILD_EXAMPLE=OFF -DMOTOR_BUILD_EXAMPLE_3D=OFF
+cmake --build build/free21 --clean-first
+ctest --test-dir build/free21 --output-on-failure
+```
+
 The engine-only build with window, audio and examples disabled also passed
 CTest 2/2 after `--clean-first`. The integrated candidate passed CTest 8/8,
 including the public consumer, input and 3D depth ordering checks.
 
-An embedded wrapper project (`project(verify LANGUAGES CXX)` and
-`add_subdirectory(../.. motor)`) configured successfully with
+For the embedding check, put `cmake_minimum_required(VERSION 3.20)`,
+`project(verify LANGUAGES CXX)` and `add_subdirectory(../.. motor)` on separate
+lines in `build/embed21/CMakeLists.txt`. Run
+`cmake -S build/embed21 -B build/embed21/out -G Ninja` with a fresh cache.
+The wrapper configured successfully with
 `MOTOR_BUILD_TESTS`, `MOTOR_BUILD_EXAMPLE` and `MOTOR_BUILD_EXAMPLE_3D` off.
 It exposed the `motor` library without adding template or test executables.
 
 Heaven-Hell compatibility used an isolated temporary tree made from the
 tracked Heaven-Hell revision `637878888cdbf40db779a3fb01c1ffc4abf37521` and a
-local motor archive at the candidate revision above. The original
+local motor archive at `b103922`. The original
 `C:\repos\Heaven-Hell` submodule pin stayed at
 `2bb875bf528182ec16529e879f0df0068fdbee85`.
 
+To repeat the check, use a fresh temporary directory. From the Spelmotor root,
+export both tracked trees before configuring the Game.
+
 ```powershell
 $env:PATH = 'C:\msys64\ucrt64\bin;' + $env:PATH
-cmake -S $env:TEMP\heavenhell-21-final -B $env:TEMP\heavenhell-21-final\build `
+$hh = Join-Path $env:TEMP 'heavenhell-21-final'
+New-Item -ItemType Directory -Path $hh -ErrorAction Stop
+git -C C:/repos/Heaven-Hell archive --format=zip -o "$hh/game.zip" 637878888cdbf40db779a3fb01c1ffc4abf37521
+Expand-Archive "$hh/game.zip" $hh
+git archive --format=zip -o "$hh/motor.zip" b103922
+Expand-Archive "$hh/motor.zip" "$hh/motor"
+cmake -S $hh -B "$hh/build" `
   -G Ninja -DCMAKE_BUILD_TYPE=Debug `
   -DCMAKE_CXX_COMPILER='C:/msys64/ucrt64/bin/g++.exe' `
   -DCMAKE_MAKE_PROGRAM='C:/msys64/ucrt64/bin/ninja.exe' `
   -DHEAVENHELL_BUILD_GAME=ON -DBUILD_TESTING=OFF
-cmake --build $env:TEMP\heavenhell-21-final\build
+cmake --build "$hh/build"
+Start-Process "$hh/run/Debug/heavenhell.exe" -WorkingDirectory "$hh/run/Debug"
 ```
 
 Result: Heaven-Hell compiled and linked in 47 Ninja actions. Its unmodified
@@ -62,7 +87,11 @@ SDL event injection and framebuffer captures in the minimal 2D Game showed a
 `D` press moving the sprite from (320, 180) to (386, 180). The position held
 after key release and a window resize from 640x360 to 720x400.
 
-In the 3D Game, captures at 960x600, 800x480 and 560x360 showed the local-font
+The first HUD check failed. FPS was outside the window at 960x600 and the
+controls disappeared at 800x480. After using drawable pixels for resize
+handling and grouping the overlay in one panel, repeat the
+[HUD smoke check](../examples/minimal_3d/README.md#repeatable-hud-smoke-check).
+Captures at 960x600, 800x480 and 560x360 showed the local-font
 controls and FPS overlay. A click captured the mouse; a 285-pixel relative
 mouse movement changed the view; W moved the spectator; focus loss released
 capture. The captured FPS advanced from 0 to 187 and then 252. The HUD remained
