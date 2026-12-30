@@ -40,4 +40,13 @@ struct CMesh
     constexpr CMesh() = default;
     constexpr explicit CMesh(MeshHandle handle) : mesh(handle) {}
 };
+
+// Optional local-space axis-aligned bounds for visibility filtering. Entities
+// without this component are submitted unconditionally.
+struct CBounds3D
+{
+    Vec3 minimum{};
+    Vec3 maximum{};
+};
+
 } // namespace motor

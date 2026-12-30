@@ -578,6 +578,78 @@ void testWorld3DSubmission()
             "removing one shared mesh instance must update later submissions");
 }
 
+void testWorld3DVisibilitySubmission()
+{
+    motor::ECS<> world;
+    motor::Camera3D camera;
+    const motor::ViewFrustum3D frustum(camera, 100, 100);
+
+    const auto visible = world.addEntity();
+    motor::CTransform3D visibleTransform;
+    visibleTransform.position = {0.0f, 0.0f, -5.0f};
+    world.addComponent<motor::CTransform3D>(visible, visibleTransform);
+    world.addComponent<motor::CMesh>(visible, motor::MeshHandle{101});
+    world.addComponent<motor::CBounds3D>(visible,
+        motor::CBounds3D{{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
+
+    const auto outside = world.addEntity();
+    motor::CTransform3D outsideTransform;
+    outsideTransform.position = {100.0f, 0.0f, -5.0f};
+    world.addComponent<motor::CTransform3D>(outside, outsideTransform);
+    world.addComponent<motor::CMesh>(outside, motor::MeshHandle{102});
+    world.addComponent<motor::CBounds3D>(outside,
+        motor::CBounds3D{{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
+
+    const auto crossing = world.addEntity();
+    motor::CTransform3D crossingTransform;
+    crossingTransform.position = {3.0f, 0.0f, -5.0f};
+    crossingTransform.scale = {2.0f, 1.0f, 1.0f};
+    crossingTransform.rotation = motor::Quaternion::fromAxisAngleDegrees(
+        {0.0f, 1.0f, 0.0f}, 30.0f);
+    world.addComponent<motor::CTransform3D>(crossing, crossingTransform);
+    world.addComponent<motor::CMesh>(crossing, motor::MeshHandle{103});
+    world.addComponent<motor::CBounds3D>(crossing,
+        motor::CBounds3D{{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
+
+    const auto unbounded = world.addEntity();
+    motor::CTransform3D unboundedTransform;
+    unboundedTransform.position = {100.0f, 0.0f, -5.0f};
+    world.addComponent<motor::CTransform3D>(unbounded, unboundedTransform);
+    world.addComponent<motor::CMesh>(unbounded, motor::MeshHandle{104});
+
+    Recording3DDrawTarget target;
+    motor::submitWorld3D(world, target);
+    require(target.submissions.size() == 4,
+            "default world submission must remain unfiltered");
+
+    target.submissions.clear();
+    motor::submitWorld3D(world, target, frustum);
+    require(target.submissions.size() == 3,
+            "filtered submission must skip excluded bounds and keep unbounded entities");
+    const auto hasMesh = [&target](std::uint32_t handle) {
+        return std::any_of(target.submissions.begin(), target.submissions.end(),
+            [handle](const auto& submission) {
+                return submission.mesh == motor::MeshHandle{handle};
+            });
+    };
+    require(hasMesh(101) && hasMesh(103) && hasMesh(104) && !hasMesh(102),
+            "filtered submission must retain inside, transformed crossing and unbounded meshes");
+    const auto moved = std::find_if(target.submissions.begin(), target.submissions.end(),
+        [](const auto& submission) {
+            return submission.mesh == motor::MeshHandle{103};
+        });
+    require(moved != target.submissions.end() &&
+                moved->model.transformPoint({0, 0, 0}).x == 3.0f,
+            "filtered submission must preserve the current transformed model matrix");
+
+    outsideTransform.position = {0.0f, 0.0f, -5.0f};
+    world.getComponent<motor::CTransform3D>(outside) = outsideTransform;
+    target.submissions.clear();
+    motor::submitWorld3D(world, target, frustum);
+    require(target.submissions.size() == 4 && hasMesh(102),
+            "filtered submission must use an entity's current transform");
+}
+
 void testSpectatorControls()
 {
     example3d::SpectatorControls controls;
@@ -680,6 +752,7 @@ int main()
         testRandomArray();
         testSharedMeshHandle();
         testWorld3DSubmission();
+        testWorld3DVisibilitySubmission();
         testSpectatorControls();
     }
     catch (const std::exception& error)
