@@ -402,6 +402,70 @@ void testHeightfieldGeometry()
     require(rejects({std::numeric_limits<std::size_t>::max(), 2, {}, 1.0f}),
             "Heightfield must reject sample dimension overflow");
 }
+
+void testHeightfieldChunks()
+{
+    std::vector<float> elevations(101 * 101, 0.0f);
+    const motor::Heightfield field{101, 101, elevations, 1.0f};
+    const auto chunks = motor::makeHeightfieldChunks(field);
+    require(chunks.size() == 1 && chunks[0].geometry.vertices.size() == 10201 &&
+                chunks[0].geometry.indices.size() == 60000,
+            "a 100 cell square must produce one chunk with 10,201 vertices and 20,000 triangles");
+    require(chunks[0].placement == motor::Vec3{0.0f, 0.0f, 0.0f} &&
+                chunks[0].bounds.minimum == motor::Vec3{0.0f, 0.0f, 0.0f} &&
+                chunks[0].bounds.maximum == motor::Vec3{100.0f, 0.0f, 100.0f},
+            "a flat chunk must report its origin placement and tight local bounds");
+
+    elevations.assign(251 * 251, 0.0f);
+    const motor::Heightfield larger{251, 251, elevations, 1.0f};
+    const auto nineChunks = motor::makeHeightfieldChunks(larger);
+    require(nineChunks.size() == 9,
+            "a 250 cell square with default 100 cell chunks must produce nine chunks");
+    const auto selected = motor::makeHeightfieldChunk(larger, 2, 1);
+    require(selected.placement == motor::Vec3{200.0f, 0.0f, 100.0f} &&
+                selected.geometry.vertices.size() == 5151 &&
+                selected.bounds.maximum == motor::Vec3{50.0f, 0.0f, 100.0f},
+            "an edge chunk must preserve partial dimensions, relative placement and tight bounds");
+    const auto& selectedFromBatch = nineChunks[5];
+    require(selected.geometry.indices == selectedFromBatch.geometry.indices &&
+                selected.geometry.vertices.size() == selectedFromBatch.geometry.vertices.size() &&
+                selected.geometry.vertices.back().position ==
+                    selectedFromBatch.geometry.vertices.back().position &&
+                selected.placement == selectedFromBatch.placement &&
+                selected.bounds.minimum == selectedFromBatch.bounds.minimum &&
+                selected.bounds.maximum == selectedFromBatch.bounds.maximum,
+            "single and batch generation must return equivalent chunk results");
+    const auto& left = nineChunks[1];
+    const auto& right = nineChunks[2];
+    require(left.placement.x + left.geometry.vertices[100].position.x ==
+                right.placement.x + right.geometry.vertices[0].position.x,
+            "adjacent chunks must share world-space border positions");
+    require(std::vector<std::uint32_t>(left.geometry.indices.begin(),
+                                       left.geometry.indices.begin() + 6) ==
+                std::vector<std::uint32_t>{0, 101, 102, 0, 102, 1},
+            "chunk cells must preserve the Heightfield diagonal and upward winding");
+
+    bool rejectedZeroSize = false;
+    bool rejectedMissingChunk = false;
+    try { (void)motor::makeHeightfieldChunk(larger, 0, 0, 0); }
+    catch (const std::invalid_argument&) { rejectedZeroSize = true; }
+    try { (void)motor::makeHeightfieldChunk(larger, 3, 0); }
+    catch (const std::out_of_range&) { rejectedMissingChunk = true; }
+    require(rejectedZeroSize && rejectedMissingChunk,
+            "chunk generation must reject invalid sizes and out-of-grid chunk requests");
+
+    const motor::Heightfield slope{3, 3, {-2.0f, -1.0f, 0.0f,
+                                          1.0f, 2.0f, 3.0f,
+                                          4.0f, 5.0f, 6.0f},
+                                   0.5f};
+    const auto slopeChunks = motor::makeHeightfieldChunks(slope, 1);
+    require(slopeChunks.size() == 4 &&
+                slopeChunks[0].bounds.minimum == motor::Vec3{0.0f, -2.0f, 0.0f} &&
+                slopeChunks[0].bounds.maximum == motor::Vec3{0.5f, 2.0f, 0.5f} &&
+                slopeChunks[3].bounds.minimum.y == 2.0f &&
+                slopeChunks[3].bounds.maximum.y == 6.0f,
+            "sloped partial chunks must report tight local bounds from their shared samples");
+}
 void testPrimitiveGeometry()
 {
     const auto requireTrianglesAreValid = [](const motor::Geometry3D& geometry,
@@ -749,6 +813,7 @@ int main()
         testViewFrustum3D();
         testPrimitiveGeometry();
         testHeightfieldGeometry();
+        testHeightfieldChunks();
         testRandomArray();
         testSharedMeshHandle();
         testWorld3DSubmission();
