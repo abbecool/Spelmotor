@@ -57,6 +57,24 @@ playground entities draw again after each switch. Run `--smoke` without
 `--no-font` after placing a font at `build/assets/Minecraft.ttf` to exercise
 the font-enabled path too. It prints a pass line or exits with an error.
 
+## Repeatable terrain benchmark
+
+Run the uncapped comparison at 1920×1080 with the real OpenGL driver:
+
+```powershell
+build/motor_minimal_game_3d.exe --benchmark --no-font
+```
+
+The benchmark disables the frame cap and OpenGL vsync, loads a 100 m square
+then a 1 km square, and replays the same deterministic moving camera path with
+frustum filtering off and on. It prints setup time, average FPS, 1% low FPS,
+average and worst frame time, resident chunks, and average submitted draws,
+indices and triangles. Four nonblank poses per square are rendered outside the
+timed runs; their RGBA pixels must match exactly between modes. The 100 m case
+has one chunk and cannot reduce submissions. The 1 km case must submit fewer
+draws with filtering enabled. The measured run and machine details are in
+[`docs/terrain-benchmark.md`](../../docs/terrain-benchmark.md).
+
 ## Repeatable HUD smoke check
 
 1. Start without the font in either location. Confirm that statistics update
