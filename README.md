@@ -65,6 +65,18 @@ Push-Location build
 Pop-Location
 ```
 
+## Launch a Game from VS Code on Windows
+
+With the MSYS2 UCRT64 toolchain installed as described above, open this folder
+in VS Code with the Microsoft C/C++ extension. In **Run and Debug**, choose
+**Spelmotor: 2D Game (Windows)** or **Spelmotor: 3D Game (Windows)** and press
+F5. Each choice configures the shared `build/vscode/` directory, builds its
+matching Game target, then launches from that template's source directory so
+relative `assets/` paths resolve to the right Game. The configure step enables
+both targets, so you can switch launch choices without changing files by hand.
+
+The command-line configure, build and run commands above remain available.
+
 For only the platform-independent library and test, SDL packages are not
 needed:
 
