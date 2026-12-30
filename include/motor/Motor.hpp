@@ -18,6 +18,7 @@
 #include <motor/SceneManager.hpp>
 #include <motor/SpriteDefinition.hpp>
 #include <motor/Vec2.hpp>
+#include <motor/ViewFrustum3D.hpp>
 #include <motor/Window.hpp>
 #include <motor/math/Mat4.hpp>
 #include <motor/math/Quaternion.hpp>
