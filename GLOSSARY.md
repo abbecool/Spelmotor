@@ -21,3 +21,12 @@ The free-flying viewpoint in the first 3D **Game template**. The spectator has n
 
 **Terrain chunk**:
 A section of a landscape that a **Game** can load, update or hide independently.
+
+**Heightfield**:
+A rectangular grid of elevations with a fixed horizontal distance between adjacent samples.
+
+**Mesh**:
+A surface formed by triangles connecting vertices in 3D space.
+
+**View frustum**:
+The volume a camera can see between its near and far clipping planes.

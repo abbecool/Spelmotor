@@ -52,6 +52,9 @@ mouse and keyboard. Their sources, CMake files, instructions and assets are
 under `examples/minimal_2d/` and `examples/minimal_3d/`. CMake copies each
 template's assets beside its executable.
 
+See the [Fållnäs plan](docs/fallnas.md) for how a future independent Game
+will use the proposed terrain support.
+
 `MOTOR_BUILD_EXAMPLE` and `MOTOR_BUILD_EXAMPLE_3D` are independent options.
 Both default to ON for standalone builds with window and audio support and
 OFF when motor is embedded. For an SDL-free build, disable both as shown
