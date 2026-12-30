@@ -56,6 +56,25 @@ The engine-only build with window, audio and examples disabled also passed
 CTest 2/2 after `--clean-first`. The integrated candidate passed CTest 8/8,
 including the public consumer, input and 3D depth ordering checks.
 
+## 3D frame statistics
+
+`motor_renderer3d_tests` checks the public `Renderer3D::stats()` result. Its
+statistics case makes two box draws and one plane draw in separate 3D passes,
+queues a 2D rectangle in the same frame, and attempts an invalid mesh draw.
+Expected totals are 3 draw calls, 78 submitted indices and 26 triangles.
+The following empty frame must report zero for all three fields. This is a
+repeatable framebuffer-backed smoke check and needs no private assets:
+
+```powershell
+$env:PATH = 'C:\msys64\ucrt64\bin;' + $env:PATH
+cmake -S . -B build/stats -G Ninja -DCMAKE_BUILD_TYPE=Debug `
+  -DCMAKE_CXX_COMPILER='C:/msys64/ucrt64/bin/g++.exe' `
+  -DCMAKE_MAKE_PROGRAM='C:/msys64/ucrt64/bin/ninja.exe' `
+  -DMOTOR_BUILD_TESTS=ON -DMOTOR_BUILD_EXAMPLE=OFF -DMOTOR_BUILD_EXAMPLE_3D=OFF
+cmake --build build/stats --target motor_renderer3d_tests
+ctest --test-dir build/stats -R '^motor_renderer3d_tests$' --output-on-failure
+```
+
 For the embedding check, put `cmake_minimum_required(VERSION 3.20)`,
 `project(verify LANGUAGES CXX)` and `add_subdirectory(../.. motor)` on separate
 lines in `build/embed21/CMakeLists.txt`. Run

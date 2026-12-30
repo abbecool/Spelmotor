@@ -139,6 +139,10 @@ void OpenGLRenderer3D::draw(MeshHandle handle, const Mat4& model)
     glUniformMatrix4fv(m_modelUniform, 1, GL_FALSE, model.elements.data());
     glBindVertexArray(found->second.vertexArray);
     glDrawElements(GL_TRIANGLES, found->second.indexCount, GL_UNSIGNED_INT, nullptr);
+    ++m_stats.drawCalls;
+    const auto submitted = static_cast<std::uint64_t>(found->second.indexCount);
+    m_stats.submittedIndices += submitted;
+    m_stats.triangles += submitted / 3;
 }
 
 void OpenGLRenderer3D::beginPass()
@@ -202,6 +206,7 @@ void OpenGLRenderer3D::endPass()
 void OpenGLRenderer3D::beginFrame()
 {
     m_depthClearPending = true;
+    m_stats = {};
 }
 
 } // namespace motor
