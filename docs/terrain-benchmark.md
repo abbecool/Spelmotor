@@ -19,12 +19,12 @@ Collected 2026-12-30 with:
 build/motor_minimal_game_3d.exe --benchmark --no-font
 ```
 
-| Area | Generation | Upload | Mode | Avg FPS | 1% low FPS | Avg frame | Worst frame | Chunks loaded | Avg draws | Avg indices | Avg triangles |
-| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 m square | 0.198 ms | 0.338 ms | Unfiltered | 620.29 | 218.19 | 1.612 ms | 5.396 ms | 1 | 1 | 60,000 | 20,000 |
-| 100 m square | 0.198 ms | 0.338 ms | Filtered | 791.42 | 359.31 | 1.264 ms | 3.556 ms | 1 | 1 | 60,000 | 20,000 |
-| 1 km square | 25.038 ms | 43.047 ms | Unfiltered | 286.99 | 146.95 | 3.484 ms | 8.805 ms | 100 | 100 | 6,000,000 | 2,000,000 |
-| 1 km square | 25.038 ms | 43.047 ms | Filtered | 806.49 | 555.77 | 1.240 ms | 2.099 ms | 100 | 52.93 | 3,176,000 | 1,058,667 |
+| Area | Mode | Avg FPS | 1% low FPS | Avg frame | Worst frame | Chunks loaded | Avg draws | Avg indices | Avg triangles |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 m square | Unfiltered | 1457.18 | 527.51 | 0.686 ms | 2.821 ms | 1 | 1 | 60,000 | 20,000 |
+| 100 m square | Filtered | 1524.52 | 766.81 | 0.656 ms | 1.718 ms | 1 | 1 | 60,000 | 20,000 |
+| 1 km square | Unfiltered | 573.18 | 318.97 | 1.745 ms | 3.451 ms | 100 | 100 | 6,000,000 | 2,000,000 |
+| 1 km square | Filtered | 821.64 | 436.95 | 1.217 ms | 2.537 ms | 100 | 52.93 | 3,176,000 | 1,058,667 |
 
 The 100 m area contains a single chunk, so filtering cannot reduce its draw
 count. Across the 1 km moving path, filtering reduced average terrain draws
@@ -32,10 +32,20 @@ from 100 to 52.93. All four sampled nonblank poses for each area produced
 byte-identical RGBA images with filtering on and off. This machine is an Intel
 Arc 140V and both modes exceeded the 60 FPS target in this run.
 
+The run printed setup stages separately: sample generation 0.204/28.938 ms,
+chunk geometry 0.282/23.209 ms, vertex colouring 0.129/12.740 ms, GL upload
+0.400/46.749 ms, ECS setup 0.153/0.331 ms, and CPU geometry disposal
+0.005/6.391 ms (100 m/1 km). Sample generation times only the synthetic
+elevation loop. Chunk geometry times indexed mesh generation. Colouring times
+the per-vertex colour pass. Upload times only `Renderer3D::createMesh` calls.
+ECS setup times entity and component creation. CPU geometry disposal times
+releasing the temporary chunk arrays. None of these setup stages is included
+in frame timings. Each frame measurement starts immediately before
+`beginFrame` and ends after `endFrame`, including scene submission and present.
+
 These are uncapped measurements from this machine and driver; they are not a
 promise for other hardware. Normal interactive play starts with the engine's
-60 FPS cap. Generation and upload are reported separately from steady-state
-frame timing.
+60 FPS cap.
 
 ## Public behavior checks
 

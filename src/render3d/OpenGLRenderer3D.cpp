@@ -27,12 +27,30 @@ OpenGLRenderer3D::~OpenGLRenderer3D()
         !SDL_GL_MakeCurrent(m_window, m_context))
         return;
     for (auto& [id, mesh] : m_meshes)
-    {
-        if (mesh.indexBuffer) glDeleteBuffers(1, &mesh.indexBuffer);
-        if (mesh.vertexBuffer) glDeleteBuffers(1, &mesh.vertexBuffer);
-        if (mesh.vertexArray) glDeleteVertexArrays(1, &mesh.vertexArray);
-    }
+        deleteMesh(mesh);
     if (m_program) glDeleteProgram(m_program);
+}
+
+void OpenGLRenderer3D::ensureRendererContext(const char* operation) const
+{
+    if (std::this_thread::get_id() != m_rendererThread ||
+        SDL_GL_GetCurrentContext() != m_context)
+        throw std::logic_error(std::string(operation) +
+                               " must run on the renderer thread with its OpenGL context current.");
+}
+
+void OpenGLRenderer3D::ensureOutsidePass(const char* operation) const
+{
+    if (m_passOpen)
+        throw std::logic_error(std::string(operation) + " must run outside a 3D pass.");
+}
+
+void OpenGLRenderer3D::deleteMesh(Mesh& mesh)
+{
+    if (mesh.indexBuffer) glDeleteBuffers(1, &mesh.indexBuffer);
+    if (mesh.vertexBuffer) glDeleteBuffers(1, &mesh.vertexBuffer);
+    if (mesh.vertexArray) glDeleteVertexArrays(1, &mesh.vertexArray);
+    mesh = {};
 }
 
 void OpenGLRenderer3D::ensureProgram()
@@ -100,13 +118,18 @@ MeshHandle OpenGLRenderer3D::createPrimitive(MeshHandle& cache, std::uint32_t id
                                              Geometry3D (*makeGeometry)())
 {
     if (cache.value != 0) return cache;
-    if (std::this_thread::get_id() != m_rendererThread ||
-        SDL_GL_GetCurrentContext() != m_context)
-        throw std::logic_error("3D meshes must be created on the renderer thread with its OpenGL context current.");
-    if (m_passOpen)
-        throw std::logic_error("3D meshes must be created outside a 3D pass.");
+    ensureRendererContext("3D primitives");
     ensureProgram();
-    m_meshes.emplace(id, upload(makeGeometry()));
+    Mesh uploaded = upload(makeGeometry());
+    try
+    {
+        m_meshes.emplace(id, uploaded);
+    }
+    catch (...)
+    {
+        deleteMesh(uploaded);
+        throw;
+    }
     cache = MeshHandle{id};
     return cache;
 }
@@ -123,11 +146,8 @@ MeshHandle OpenGLRenderer3D::createPlane()
 
 MeshHandle OpenGLRenderer3D::createMesh(const Geometry3D& geometry)
 {
-    if (std::this_thread::get_id() != m_rendererThread ||
-        SDL_GL_GetCurrentContext() != m_context)
-        throw std::logic_error("3D meshes must be created on the renderer thread with its OpenGL context current.");
-    if (m_passOpen)
-        throw std::logic_error("3D meshes must be created outside a 3D pass.");
+    ensureRendererContext("3D meshes");
+    ensureOutsidePass("3D meshes");
     if (geometry.vertices.empty())
         throw std::invalid_argument("3D mesh must contain at least one vertex.");
     if (geometry.indices.empty())
@@ -165,9 +185,7 @@ MeshHandle OpenGLRenderer3D::createMesh(const Geometry3D& geometry)
     }
     catch (...)
     {
-        if (uploaded.indexBuffer) glDeleteBuffers(1, &uploaded.indexBuffer);
-        if (uploaded.vertexBuffer) glDeleteBuffers(1, &uploaded.vertexBuffer);
-        if (uploaded.vertexArray) glDeleteVertexArrays(1, &uploaded.vertexArray);
+        deleteMesh(uploaded);
         throw;
     }
     m_nextMeshId = id == std::numeric_limits<std::uint32_t>::max() ? 0 : id + 1;
@@ -176,19 +194,14 @@ MeshHandle OpenGLRenderer3D::createMesh(const Geometry3D& geometry)
 
 void OpenGLRenderer3D::releaseMesh(MeshHandle handle)
 {
-    if (std::this_thread::get_id() != m_rendererThread ||
-        SDL_GL_GetCurrentContext() != m_context)
-        throw std::logic_error("3D meshes must be released on the renderer thread with its OpenGL context current.");
-    if (m_passOpen)
-        throw std::logic_error("3D meshes must be released outside a 3D pass.");
+    ensureRendererContext("3D mesh release");
+    ensureOutsidePass("3D mesh release");
     if (handle == m_box || handle == m_plane)
         throw std::invalid_argument("Cached primitive meshes cannot be released.");
     const auto found = m_meshes.find(handle.value);
     if (found == m_meshes.end())
         throw std::invalid_argument("MeshHandle does not refer to a live mesh in this Renderer3D.");
-    if (found->second.indexBuffer) glDeleteBuffers(1, &found->second.indexBuffer);
-    if (found->second.vertexBuffer) glDeleteBuffers(1, &found->second.vertexBuffer);
-    if (found->second.vertexArray) glDeleteVertexArrays(1, &found->second.vertexArray);
+    deleteMesh(found->second);
     m_meshes.erase(found);
 }
 

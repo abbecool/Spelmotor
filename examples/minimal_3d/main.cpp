@@ -1,6 +1,6 @@
 #include "Spectator.hpp"
+#include "TerrainBenchmark.hpp"
 
-#include <glad/glad.h>
 #include <SDL3/SDL.h>
 
 #include <motor/ECS.hpp>
@@ -15,7 +15,6 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
-#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -78,24 +77,19 @@ motor::Color terrainColor(const motor::Heightfield& field,
             static_cast<std::uint8_t>((54.0f + 92.0f * warm) * shade), 255};
 }
 
-void addEntity(motor::ECS<>& world, motor::MeshHandle mesh,
-               motor::Vec3 position, motor::Vec3 scale)
-{
-    const auto entity = world.addEntity();
-    motor::CTransform3D transform;
-    transform.position = position;
-    transform.scale = scale;
-    world.addComponent<motor::CTransform3D>(entity, transform);
-    world.addComponent<motor::CMesh>(entity, mesh);
-}
-
 struct TerrainScene
 {
     std::vector<motor::MeshHandle> meshes;
     std::vector<motor::EntityID> entities;
     double generationMs = 0.0;
+    double colouringMs = 0.0;
     double uploadMs = 0.0;
+    double entitySetupMs = 0.0;
+    double disposalMs = 0.0;
 };
+
+void unloadTerrain(motor::Renderer3D& renderer, motor::ECS<>& world,
+                   TerrainScene& scene);
 
 TerrainScene loadTerrain(motor::Renderer3D& renderer,
                          const motor::Heightfield& field,
@@ -109,46 +103,54 @@ TerrainScene loadTerrain(motor::Renderer3D& renderer,
         Clock::now() - generationStart).count();
     scene.meshes.reserve(chunks.size());
     scene.entities.reserve(chunks.size());
-    const auto uploadStart = Clock::now();
+    const auto colouringStart = Clock::now();
+    for (auto& chunk : chunks)
+    {
+        const auto startColumn = static_cast<std::size_t>(chunk.placement.x / field.spacing + 0.5f);
+        const auto startRow = static_cast<std::size_t>(chunk.placement.z / field.spacing + 0.5f);
+        const auto columns = static_cast<std::size_t>(
+            std::lround((chunk.bounds.maximum.x - chunk.bounds.minimum.x) / field.spacing)) + 1;
+        const auto rows = static_cast<std::size_t>(
+            std::lround((chunk.bounds.maximum.z - chunk.bounds.minimum.z) / field.spacing)) + 1;
+        for (std::size_t row = 0; row < rows; ++row)
+            for (std::size_t column = 0; column < columns; ++column)
+                chunk.geometry.vertices[row * columns + column].color =
+                    terrainColor(field, startColumn + column, startRow + row);
+    }
+    scene.colouringMs = std::chrono::duration<double, std::milli>(
+        Clock::now() - colouringStart).count();
     try
     {
         for (auto& chunk : chunks)
         {
-            const auto startColumn = static_cast<std::size_t>(chunk.placement.x / field.spacing);
-            const auto startRow = static_cast<std::size_t>(chunk.placement.z / field.spacing);
-            const auto columns = static_cast<std::size_t>(
-                std::lround((chunk.bounds.maximum.x - chunk.bounds.minimum.x) / field.spacing)) + 1;
-            const auto rows = static_cast<std::size_t>(
-                std::lround((chunk.bounds.maximum.z - chunk.bounds.minimum.z) / field.spacing)) + 1;
-            for (std::size_t row = 0; row < rows; ++row)
-                for (std::size_t column = 0; column < columns; ++column)
-                    chunk.geometry.vertices[row * columns + column].color =
-                        terrainColor(field, startColumn + column, startRow + row);
-
+            const auto uploadStart = Clock::now();
             const auto mesh = renderer.createMesh(chunk.geometry);
+            scene.uploadMs += std::chrono::duration<double, std::milli>(
+                Clock::now() - uploadStart).count();
             scene.meshes.push_back(mesh);
+
+            const auto entityStart = Clock::now();
             const auto entity = world.addEntity();
+            scene.entities.push_back(entity);
             motor::CTransform3D transform;
             transform.position = chunk.placement;
             world.addComponent<motor::CTransform3D>(entity, transform);
             world.addComponent<motor::CMesh>(entity, mesh);
             world.addComponent<motor::CBounds3D>(
                 entity, motor::CBounds3D{chunk.bounds.minimum, chunk.bounds.maximum});
-            scene.entities.push_back(entity);
-            motor::Geometry3D{}.vertices.swap(chunk.geometry.vertices);
-            motor::Geometry3D{}.indices.swap(chunk.geometry.indices);
+            scene.entitySetupMs += std::chrono::duration<double, std::milli>(
+                Clock::now() - entityStart).count();
         }
     }
     catch (...)
     {
-        for (auto entity : scene.entities)
-            world.removeEntity(entity);
-        for (auto mesh : scene.meshes)
-            renderer.releaseMesh(mesh);
+        unloadTerrain(renderer, world, scene);
         throw;
     }
-    scene.uploadMs = std::chrono::duration<double, std::milli>(
-        Clock::now() - uploadStart).count();
+    const auto disposalStart = Clock::now();
+    std::vector<motor::TerrainChunk>().swap(chunks);
+    scene.disposalMs = std::chrono::duration<double, std::milli>(
+        Clock::now() - disposalStart).count();
     return scene;
 }
 
@@ -162,175 +164,160 @@ void unloadTerrain(motor::Renderer3D& renderer, motor::ECS<>& world,
     scene = {};
 }
 
-void shutdownGame(motor::Renderer3D& renderer, motor::ECS<>& terrain,
-                  TerrainScene& terrainScene)
-{
-    if (!terrainScene.meshes.empty() || !terrainScene.entities.empty())
-        unloadTerrain(renderer, terrain, terrainScene);
-    // Box and plane handles are renderer-owned protected primitives. Their
-    // resources are reclaimed by Renderer3D destruction with the GL context.
-}
+enum class SceneMode { Playground, Terrain };
 
-void drawScene(motor::Engine& game, motor::ECS<>& playground,
-               motor::ECS<>& terrain, example3d::SpectatorControls& spectator,
-               bool inTerrain, bool culling)
+std::size_t drawScene(motor::Engine& game, motor::ECS<>& world,
+                      example3d::SpectatorControls& spectator,
+                      SceneMode mode, bool culling)
 {
     auto& renderer = game.renderer3D();
     auto camera = spectator.camera();
+    const bool inTerrain = mode == SceneMode::Terrain;
     if (inTerrain)
         camera.setPerspective(60.0f, 0.1f, terrainFarPlane);
     renderer.beginPass();
     renderer.setCamera(camera);
+    std::size_t visibleChunks = 0;
     if (inTerrain && culling)
     {
         const auto size = game.window().pixelSize();
         const motor::ViewFrustum3D frustum(camera, size.w, size.h);
-        motor::submitWorld3D(terrain, renderer, frustum);
+        motor::submitWorld3D(world, renderer, frustum);
+        visibleChunks = static_cast<std::size_t>(renderer.stats().drawCalls);
     }
     else
-        motor::submitWorld3D(inTerrain ? terrain : playground, renderer);
+    {
+        if (inTerrain)
+        {
+            const auto size = game.window().pixelSize();
+            const motor::ViewFrustum3D frustum(camera, size.w, size.h);
+            for (const auto entity : world.ViewEntities<motor::CBounds3D,
+                                                         motor::CTransform3D, motor::CMesh>())
+            {
+                const auto& bounds = world.getComponent<motor::CBounds3D>(entity);
+                const auto& transform = world.getComponent<motor::CTransform3D>(entity);
+                if (frustum.intersects({bounds.minimum, bounds.maximum}, transform))
+                    ++visibleChunks;
+            }
+        }
+        motor::submitWorld3D(world, renderer);
+    }
     renderer.endPass();
+    return visibleChunks;
 }
 
-bool runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
+void switchScene(motor::Renderer3D& renderer, motor::ECS<>& terrain,
+                 TerrainScene& terrainScene, bool& inTerrain,
+                 example3d::SpectatorControls& spectator,
+                 const motor::Heightfield& field, bool enterTerrain,
+                 motor::Window& window)
+{
+    if (enterTerrain == inTerrain)
+        return;
+    if (enterTerrain)
+    {
+        terrainScene = loadTerrain(renderer, field, terrain);
+        spectator.setPosition({500.0f, 90.0f, 530.0f});
+        inTerrain = true;
+        window.setWindowTitle("motor minimal 3D Game | Terrain");
+    }
+    else
+    {
+        unloadTerrain(renderer, terrain, terrainScene);
+        spectator.setPosition({0.0f, 1.5f, 1.0f});
+        inTerrain = false;
+        window.setWindowTitle("motor minimal 3D Game | Playground");
+    }
+}
+
+void presentStatus(motor::Engine& game, bool hasHudFont,
+                   const std::string& hudFontName, const std::string& status,
+                   int gameFps, bool inTerrain)
+{
+    if (hasHudFont)
+    {
+        auto& hud = game.renderer();
+        hud.fillRect({12.0f, 12.0f, 640.0f, 156.0f}, {0, 0, 0, 190});
+        hud.drawText({"Click: capture mouse | T: switch Scene | C: culling",
+                      hudFontName, {20.0f, 18.0f, 610.0f, 22.0f},
+                      {255, 255, 255, 255}});
+        hud.drawText({"W/S: forward/back    A/D: strafe", hudFontName,
+                      {20.0f, 48.0f, 420.0f, 22.0f}, {255, 255, 255, 255}});
+        hud.drawText({"Space/Shift: rise/descend    Mouse: look    Esc: release",
+                      hudFontName, {20.0f, 78.0f, 610.0f, 22.0f},
+                      {255, 255, 255, 255}});
+        hud.drawText({inTerrain ? "Terrain: 10 m/s | hold Ctrl: 50 m/s | far plane 2,000 m"
+                                : "Playground flight: 5 m/s",
+                      hudFontName, {20.0f, 108.0f, 610.0f, 22.0f},
+                      {255, 255, 255, 255}});
+        hud.drawText({status, hudFontName, {20.0f, 138.0f, 620.0f, 22.0f},
+                      {255, 255, 255, 255}});
+        game.endFrame([&hud, fontName = hudFontName, gameFps](int) {
+            hud.drawText({"FPS: " + std::to_string(gameFps), fontName,
+                          {550.0f, 18.0f, 85.0f, 22.0f},
+                          {255, 255, 255, 255}});
+        });
+    }
+    else
+    {
+        game.window().setWindowTitle("motor minimal 3D Game | " + status +
+                                     " | " + std::to_string(gameFps) + " FPS");
+        game.endFrame();
+    }
+}
+
+void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
               motor::ECS<>& playground, motor::ECS<>& terrain,
               example3d::SpectatorControls& spectator,
-              const motor::Heightfield& field)
+              const motor::Heightfield& field, bool hasHudFont,
+              const std::string& hudFontName)
 {
+    bool inTerrain = false;
+    TerrainScene scene;
     for (int cycle = 0; cycle < 2; ++cycle)
     {
-        auto scene = loadTerrain(renderer, field, terrain);
+        switchScene(renderer, terrain, scene, inTerrain, spectator, field, true,
+                    game.window());
         if (scene.entities.size() != expectedChunks ||
             terrain.ViewEntities<motor::CMesh, motor::CTransform3D>().size() != expectedChunks)
             throw std::runtime_error("Terrain Scene must have one entity per chunk");
         spectator.setPosition({500.0f, 90.0f, 530.0f});
         game.beginFrame({91, 174, 218, 255});
-        drawScene(game, playground, terrain, spectator, true, false);
+        drawScene(game, terrain, spectator, SceneMode::Terrain, false);
         const auto stats = renderer.stats();
         if (stats.drawCalls != expectedChunks || stats.triangles != expectedTriangles)
             throw std::runtime_error("OpenGL terrain draw totals did not match 100/2,000,000");
-        game.endFrame();
+        presentStatus(game, hasHudFont, hudFontName, "Terrain smoke | culling off", 0, true);
 
         spectator.setPosition({500.0f, 90.0f, 500.0f});
         game.beginFrame({91, 174, 218, 255});
-        drawScene(game, playground, terrain, spectator, true, true);
+        drawScene(game, terrain, spectator, SceneMode::Terrain, true);
         const auto culled = renderer.stats();
         if (culled.drawCalls == 0 || culled.drawCalls >= expectedChunks)
             throw std::runtime_error("Terrain frustum smoke did not filter off-screen chunks");
-        game.endFrame();
+        presentStatus(game, hasHudFont, hudFontName, "Terrain smoke | culling on", 0, true);
 
-        unloadTerrain(renderer, terrain, scene);
+        switchScene(renderer, terrain, scene, inTerrain, spectator, field, false,
+                    game.window());
         if (!terrain.ViewEntities<motor::CMesh, motor::CTransform3D>().empty())
             throw std::runtime_error("Terrain Scene entities survived a switch to playground");
         game.beginFrame({91, 174, 218, 255});
-        drawScene(game, playground, terrain, spectator, false, false);
+        drawScene(game, playground, spectator, SceneMode::Playground, false);
         if (renderer.stats().drawCalls != 11)
             throw std::runtime_error("Playground did not restore its 11 drawables");
-        game.endFrame();
+        presentStatus(game, hasHudFont, hudFontName, "Playground smoke", 0, false);
     }
-    auto activeScene = loadTerrain(renderer, field, terrain);
-    shutdownGame(renderer, terrain, activeScene);
+    switchScene(renderer, terrain, scene, inTerrain, spectator, field, true,
+                game.window());
+    unloadTerrain(renderer, terrain, scene);
     std::cout << "GL smoke passed: 2 terrain draw cycles, 100 draws and 2,000,000 "
                  "triangles each, 2 culled views, 2 playground returns and active "
                  "terrain shutdown.\n";
-    return true;
-}
-
-struct BenchmarkResult
-{
-    std::vector<double> frameTimesMs;
-    std::uint64_t totalDrawCalls = 0;
-    std::uint64_t totalIndices = 0;
-    std::uint64_t totalTriangles = 0;
-};
-
-motor::Vec3 flightPosition(motor::Vec3 center, float radius, int frame)
-{
-    const float phase = static_cast<float>(frame % 240) *
-                        (2.0f * 3.14159265358979323846f / 240.0f);
-    return {center.x + std::sin(phase) * radius,
-            center.y + std::sin(phase * 2.0f) * radius * 0.12f,
-            center.z + (std::cos(phase) - 1.0f) * radius * 0.35f};
-}
-
-BenchmarkResult runBenchmarkMode(motor::Engine& game, motor::ECS<>& world,
-                                 example3d::SpectatorControls& spectator,
-                                 motor::Vec3 center, float radius, bool culling)
-{
-    constexpr int warmupFrames = 30;
-    constexpr int measuredFrames = 240;
-    BenchmarkResult result;
-    result.frameTimesMs.reserve(measuredFrames);
-    auto& renderer = game.renderer3D();
-    for (int i = 0; i < warmupFrames + measuredFrames; ++i)
-    {
-        spectator.setPosition(flightPosition(center, radius, i));
-        const auto start = Clock::now();
-        game.beginFrame({91, 174, 218, 255});
-        drawScene(game, world, world, spectator, true, culling);
-        const auto stats = renderer.stats();
-        if (i >= warmupFrames)
-        {
-            result.totalDrawCalls += stats.drawCalls;
-            result.totalIndices += stats.submittedIndices;
-            result.totalTriangles += stats.triangles;
-        }
-        game.endFrame();
-        if (i >= warmupFrames)
-            result.frameTimesMs.push_back(std::chrono::duration<double, std::milli>(
-                Clock::now() - start).count());
-    }
-    return result;
-}
-
-std::vector<unsigned char> renderPose(motor::Engine& game, motor::ECS<>& world,
-                                      example3d::SpectatorControls& spectator,
-                                      motor::Vec3 position, bool culling)
-{
-    spectator.setPosition(position);
-    game.beginFrame({91, 174, 218, 255});
-    drawScene(game, world, world, spectator, true, culling);
-    glFinish();
-    const auto size = game.window().pixelSize();
-    std::vector<unsigned char> pixels(static_cast<std::size_t>(size.w) * size.h * 4);
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, size.w, size.h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-    game.endFrame();
-    return pixels;
-}
-
-bool containsTerrainPixel(const std::vector<unsigned char>& pixels)
-{
-    for (std::size_t i = 0; i + 3 < pixels.size(); i += 4)
-        if (pixels[i] != 91 || pixels[i + 1] != 174 || pixels[i + 2] != 218 ||
-            pixels[i + 3] != 255)
-            return true;
-    return false;
-}
-
-void printBenchmarkResult(const char* label, const BenchmarkResult& result,
-                          std::size_t loadedChunks)
-{
-    auto times = result.frameTimesMs;
-    std::sort(times.begin(), times.end());
-    const double averageMs = std::accumulate(times.begin(), times.end(), 0.0) /
-                             static_cast<double>(times.size());
-    const auto p99Index = std::min(times.size() - 1,
-                                   static_cast<std::size_t>(std::ceil(times.size() * 0.99)) - 1);
-    const double lowMs = times[p99Index];
-    std::cout << label << ": avgFPS=" << 1000.0 / averageMs
-              << " 1%lowFPS=" << 1000.0 / lowMs
-              << " avgFrameMs=" << averageMs << " worstFrameMs=" << times.back()
-              << " chunks=" << loadedChunks
-              << " avgSubmitted=" << static_cast<double>(result.totalDrawCalls) / times.size()
-              << " avgIndices=" << static_cast<double>(result.totalIndices) / times.size()
-              << " avgTriangles=" << static_cast<double>(result.totalTriangles) / times.size()
-              << '\n';
 }
 
 int runBenchmark(motor::Engine& game, motor::Renderer3D& renderer,
-                 motor::ECS<>& terrain, const motor::Heightfield& small,
-                 const motor::Heightfield& large)
+                 motor::ECS<>& terrain, const motor::Heightfield& large,
+                 double largeSampleGenerationMs)
 {
     const auto size = game.window().pixelSize();
     if (size.w != 1920 || size.h != 1080)
@@ -340,17 +327,24 @@ int runBenchmark(motor::Engine& game, motor::Renderer3D& renderer,
         throw std::runtime_error(std::string("could not disable OpenGL vsync: ") + SDL_GetError());
 
     const auto runArea = [&](const char* name, const motor::Heightfield& field,
-                             std::size_t cellsPerChunk, motor::Vec3 position) {
+                             std::size_t cellsPerChunk, motor::Vec3 position,
+                             double sampleGenerationMs) {
         auto scene = loadTerrain(renderer, field, terrain, cellsPerChunk);
         std::cout << name << " setup: side=" << field.columns << " samples, "
-                  << scene.entities.size() << " chunks, generationMs="
-                  << scene.generationMs << " uploadMs=" << scene.uploadMs << '\n';
+                  << scene.entities.size() << " chunks, samplesMs="
+                  << sampleGenerationMs << " chunkGeometryMs=" << scene.generationMs
+                  << " colouringMs=" << scene.colouringMs << " uploadMs="
+                  << scene.uploadMs << " ecsMs=" << scene.entitySetupMs
+                  << " cpuGeometryDisposeMs=" << scene.disposalMs << '\n';
         example3d::SpectatorControls spectator;
         const float radius = field.columns == 101 ? 20.0f : 200.0f;
-        const auto unfiltered = runBenchmarkMode(game, terrain, spectator, position,
-                                                 radius, false);
-        const auto filtered = runBenchmarkMode(game, terrain, spectator, position,
-                                               radius, true);
+        const auto draw = [&](bool useCulling) {
+            drawScene(game, terrain, spectator, SceneMode::Terrain, useCulling);
+        };
+        const auto unfiltered = example3d::runBenchmarkMode(
+            game, spectator, position, radius, false, draw);
+        const auto filtered = example3d::runBenchmarkMode(
+            game, spectator, position, radius, true, draw);
         if (scene.entities.size() > 1 &&
             filtered.totalDrawCalls >= unfiltered.totalDrawCalls)
             throw std::runtime_error(std::string(name) +
@@ -358,12 +352,12 @@ int runBenchmark(motor::Engine& game, motor::Renderer3D& renderer,
         constexpr int checkedPoses[] = {0, 60, 120, 180};
         for (const int pose : checkedPoses)
         {
-            const auto positionAtPose = flightPosition(position, radius, pose);
-            const auto plainPixels = renderPose(game, terrain, spectator,
-                                                positionAtPose, false);
-            const auto culledPixels = renderPose(game, terrain, spectator,
-                                                 positionAtPose, true);
-            if (!containsTerrainPixel(plainPixels))
+            const auto positionAtPose = example3d::flightPosition(position, radius, pose);
+            const auto plainPixels = example3d::renderPose(
+                game, spectator, positionAtPose, false, draw);
+            const auto culledPixels = example3d::renderPose(
+                game, spectator, positionAtPose, true, draw);
+            if (!example3d::containsTerrainPixel(plainPixels))
                 throw std::runtime_error(std::string(name) +
                                          " fixed flight pose rendered no terrain pixels");
             if (plainPixels != culledPixels)
@@ -375,15 +369,21 @@ int runBenchmark(motor::Engine& game, motor::Renderer3D& renderer,
                                        unfiltered.frameTimesMs.size()
                   << " filtered=" << static_cast<double>(filtered.totalDrawCalls) /
                                        filtered.frameTimesMs.size() << '\n';
-        printBenchmarkResult("  unfiltered", unfiltered, scene.entities.size());
-        printBenchmarkResult("  filtered", filtered, scene.entities.size());
+        example3d::printBenchmarkResult("  unfiltered", unfiltered, scene.entities.size());
+        example3d::printBenchmarkResult("  filtered", filtered, scene.entities.size());
         unloadTerrain(renderer, terrain, scene);
     };
 
     std::cout << "GL benchmark: uncapped, vsync off, 1920x1080, 30 warmup + "
                  "240 measured frames per mode.\n";
-    runArea("100m square", small, 100, {50.0f, 30.0f, 80.0f});
-    runArea("1km square", large, 100, {500.0f, 90.0f, 800.0f});
+    const auto smallStart = Clock::now();
+    const auto small = makeLandscape(101);
+    const double smallSampleGenerationMs = std::chrono::duration<double, std::milli>(
+        Clock::now() - smallStart).count();
+    runArea("100m square", small, 100, {50.0f, 30.0f, 80.0f},
+            smallSampleGenerationMs);
+    runArea("1km square", large, 100, {500.0f, 90.0f, 800.0f},
+            largeSampleGenerationMs);
     return 0;
 }
 } // namespace
@@ -427,39 +427,25 @@ int main(int argc, char** argv)
     const auto box = renderer.createBox();
     const auto plane = renderer.createPlane();
     example3d::populateWorld(playground, box, plane);
+    const auto landscapeStart = Clock::now();
     const motor::Heightfield landscape = makeLandscape();
+    const double landscapeGenerationMs = std::chrono::duration<double, std::milli>(
+        Clock::now() - landscapeStart).count();
 
     example3d::SpectatorControls spectator;
     TerrainScene terrainScene;
     bool inTerrain = false;
     bool culling = false;
-    const auto enterTerrain = [&] {
-        if (inTerrain)
-            return;
-        terrainScene = loadTerrain(renderer, landscape, terrain);
-        inTerrain = true;
-        spectator.setPosition({500.0f, 90.0f, 530.0f});
-        game.window().setWindowTitle("motor minimal 3D Game | Terrain");
-    };
-    const auto enterPlayground = [&] {
-        if (!inTerrain)
-            return;
-        unloadTerrain(renderer, terrain, terrainScene);
-        inTerrain = false;
-        spectator.setPosition({0.0f, 1.5f, 1.0f});
-        game.window().setWindowTitle("motor minimal 3D Game | Playground");
-    };
     if (smoke)
     {
-        runSmoke(game, renderer, playground, terrain, spectator, landscape);
-        shutdownGame(renderer, terrain, terrainScene);
+        runSmoke(game, renderer, playground, terrain, spectator, landscape,
+                 hasHudFont, hudFontName);
         return 0;
     }
     if (benchmark)
     {
-        const auto small = makeLandscape(101);
-        const auto status = runBenchmark(game, renderer, terrain, small, landscape);
-        shutdownGame(renderer, terrain, terrainScene);
+        const auto status = runBenchmark(game, renderer, terrain, landscape,
+                                         landscapeGenerationMs);
         return status;
     }
 
@@ -479,7 +465,8 @@ int main(int argc, char** argv)
             if (event->type == motor::InputEvent::Type::Press &&
                 event->code == motor::InputCode::T)
             {
-                if (inTerrain) enterPlayground(); else enterTerrain();
+                switchScene(renderer, terrain, terrainScene, inTerrain, spectator,
+                            landscape, !inTerrain, game.window());
                 continue;
             }
             if (event->type == motor::InputEvent::Type::Press &&
@@ -514,9 +501,10 @@ int main(int argc, char** argv)
                 fpsFrames = 0;
             }
         }
-        drawScene(game, playground, terrain, spectator, inTerrain, culling);
+        const auto visible = drawScene(game, inTerrain ? terrain : playground, spectator,
+                                       inTerrain ? SceneMode::Terrain : SceneMode::Playground,
+                                       culling);
         const auto stats = renderer.stats();
-        const auto visible = static_cast<std::size_t>(stats.drawCalls);
         const auto loaded = inTerrain ? terrainScene.entities.size() : 0;
         const std::string statsLine = inTerrain
             ? "Terrain loaded " + std::to_string(loaded) + " | visible " +
@@ -527,37 +515,8 @@ int main(int argc, char** argv)
                   "ms upload " + std::to_string(static_cast<int>(terrainScene.uploadMs)) + "ms"
             : "Playground | draws " + std::to_string(stats.drawCalls) +
                   " | triangles " + std::to_string(stats.triangles);
-        if (hasHudFont)
-        {
-            auto& hud = game.renderer();
-            hud.fillRect({12.0f, 12.0f, 640.0f, 156.0f}, {0, 0, 0, 190});
-            hud.drawText({"Click: capture mouse | T: switch Scene | C: culling",
-                          hudFontName, {20.0f, 18.0f, 610.0f, 22.0f},
-                          {255, 255, 255, 255}});
-            hud.drawText({"W/S: forward/back    A/D: strafe", hudFontName,
-                          {20.0f, 48.0f, 420.0f, 22.0f}, {255, 255, 255, 255}});
-            hud.drawText({"Space/Shift: rise/descend    Mouse: look    Esc: release",
-                          hudFontName, {20.0f, 78.0f, 610.0f, 22.0f},
-                          {255, 255, 255, 255}});
-            hud.drawText({inTerrain ? "Terrain: 10 m/s | hold Ctrl: 50 m/s | far plane 2,000 m"
-                                    : "Playground flight: 5 m/s",
-                          hudFontName, {20.0f, 108.0f, 610.0f, 22.0f},
-                          {255, 255, 255, 255}});
-            hud.drawText({statsLine, hudFontName, {20.0f, 138.0f, 620.0f, 22.0f},
-                          {255, 255, 255, 255}});
-            game.endFrame([&hud, hudFontName, &gameFps](int) {
-                hud.drawText({"FPS: " + std::to_string(gameFps), hudFontName,
-                              {550.0f, 18.0f, 85.0f, 22.0f},
-                              {255, 255, 255, 255}});
-            });
-        }
-        else
-        {
-            game.window().setWindowTitle("motor minimal 3D Game | " + statsLine +
-                                         " | " + std::to_string(gameFps) + " FPS");
-            game.endFrame();
-        }
+        presentStatus(game, hasHudFont, hudFontName, statsLine, gameFps, inTerrain);
     }
-    shutdownGame(renderer, terrain, terrainScene);
+    unloadTerrain(renderer, terrain, terrainScene);
     return 0;
 }
