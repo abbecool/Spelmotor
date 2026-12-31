@@ -17,7 +17,14 @@ mouse. Move the mouse to look, use W/S to fly forward and backward with the
 view pitch, A/D to strafe, Space to rise and Shift to descend. Terrain flight
 uses 10 m/s; hold Ctrl for 50 m/s. Press C in terrain to toggle View frustum
 culling. The terrain camera far plane is 2,000 m. Escape releases the mouse.
-The spectator has no visible body and flies freely through the Scene.
+The spectator has no visible body and flies freely through the Scene. In the
+terrain Scene, press F to switch to walking at the same horizontal position;
+the Visitor lands with a 1.7 m eye height. Press F again to return to flight
+without changing position or view. Walking uses horizontal WASD, 1.5 m/s, and
+Ctrl to run at 4 m/s. The broad synthetic course around the terrain start has
+level ground and a 50-degree ridge: the default 45-degree limit blocks uphill
+travel while allowing cross-slope and downhill movement. Walking stops at the
+Heightfield's outer edge. T returns to the playground from either mode.
 
 The terrain has 1,001 by 1,001 samples at 1 m spacing and 100 resident 100 m
 chunks. Each chunk has its own entity, bounds and renderer-owned Mesh. Colors
@@ -64,13 +71,17 @@ The smoke check loads and releases the terrain twice, submits each terrain
 Scene to OpenGL with culling disabled, verifies 100 chunk draws plus the raised
 box (101 draws and 2,000,012 triangles), checks a culled view removes
 off-screen chunks, and confirms the 11
-playground entities draw again after each switch. Run `--smoke` without
-`--no-font` after placing a font at `build/assets/Minecraft.ttf` to exercise
-the font-enabled path too. It prints a pass line or exits with an error.
+playground entities draw again after each switch. The smoke also checks
+flight-to-walk landing at the same XZ, walk/run speeds, the 45-degree threshold
+and steep uphill block, downhill and cross-slope travel, outer-edge clamping,
+and return to flight at the same position. Run `--smoke` without `--no-font`
+after placing a font at `build/assets/Minecraft.ttf` to exercise the font-enabled
+path too. It prints a pass line or exits with an error.
 
-For the lighting, depth-target preview and chunk-boundary demonstration, launch
-`motor_minimal_game_3d --no-font` from this directory, press T and then L to
-compare the four directions; press P to show or hide the bounded depth preview.
+For the walking, lighting, depth-target preview and chunk-boundary demonstration,
+launch `motor_minimal_game_3d --no-font` from this directory, press T and then L
+to compare the four directions; press F to walk and run the synthetic course,
+and press P to show or hide the bounded depth preview.
 The preview displays the depth of the synthetic receiver plane and raised
 caster and follows the spectator's position and altitude. The template's
 synthetic Heightfield uses shared
