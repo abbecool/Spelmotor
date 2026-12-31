@@ -1,6 +1,7 @@
 #include <motor/Camera2D.hpp>
 #include <motor/Camera3D.hpp>
 #include <motor/Components3D.hpp>
+#include <motor/CharacterPhysics3D.hpp>
 #include <motor/Components.hpp>
 #include <motor/ECS.hpp>
 #include <motor/RandomArray.hpp>
@@ -659,6 +660,49 @@ void testHeightfieldChunks()
         }
     }
 }
+
+void testHeightfieldGravity()
+{
+    const motor::Heightfield ground{2, 2, {0.0f, 0.0f, 0.0f, 0.0f}, 1.0f};
+    motor::ECS<> world;
+    const auto falling = world.addEntity();
+    world.addComponent<motor::CTransform3D>(falling).position = {0.5f, 10.0f, 0.5f};
+    world.addComponent<motor::CCharacterGravity3D>(falling).footOffset = 1.0f;
+
+    for (int frame = 0; frame < 120; ++frame)
+        motor::updateHeightfieldGravity(world, ground, 1.0f / 60.0f);
+    require(world.getComponent<motor::CTransform3D>(falling).position.y == 1.0f &&
+                world.getComponent<motor::CCharacterGravity3D>(falling).verticalVelocity == 0.0f &&
+                world.getComponent<motor::CCharacterGravity3D>(falling).grounded,
+            "falling character must stop with its feet on the ground without residual speed");
+
+    const auto buried = world.addEntity();
+    world.addComponent<motor::CTransform3D>(buried).position = {0.5f, -4.0f, 0.5f};
+    world.addComponent<motor::CCharacterGravity3D>(buried).footOffset = 0.75f;
+    motor::updateHeightfieldGravity(world, ground, 0.0f);
+    require(world.getComponent<motor::CTransform3D>(buried).position.y == 0.75f &&
+                world.getComponent<motor::CCharacterGravity3D>(buried).verticalVelocity == 0.0f &&
+                world.getComponent<motor::CCharacterGravity3D>(buried).grounded,
+            "a character starting below ground must be resolved at its feet");
+
+    for (int frame = 0; frame < 180; ++frame)
+        motor::updateHeightfieldGravity(world, ground, frame % 2 == 0 ? 0.005f : 0.035f);
+    require(world.getComponent<motor::CTransform3D>(falling).position.y == 1.0f &&
+                world.getComponent<motor::CCharacterGravity3D>(falling).verticalVelocity == 0.0f &&
+                world.getComponent<motor::CCharacterGravity3D>(falling).grounded,
+            "repeated updates at rest and variable frame intervals must not accumulate downward speed");
+
+    const auto variable = world.addEntity();
+    world.addComponent<motor::CTransform3D>(variable).position = {0.5f, 3.0f, 0.5f};
+    world.addComponent<motor::CCharacterGravity3D>(variable).footOffset = 0.5f;
+    motor::updateHeightfieldGravity(world, ground, 0.1f);
+    motor::updateHeightfieldGravity(world, ground, 0.2f);
+    const auto& variableState = world.getComponent<motor::CCharacterGravity3D>(variable);
+    require(!variableState.grounded &&
+                std::abs(variableState.verticalVelocity + 2.943f) < 1e-5f &&
+                std::abs(world.getComponent<motor::CTransform3D>(variable).position.y - 2.3133f) < 1e-5f,
+            "variable frame intervals must integrate gravity from the prior vertical velocity");
+}
 void testPrimitiveGeometry()
 {
     const auto requireTrianglesAreValid = [](const motor::Geometry3D& geometry,
@@ -1010,6 +1054,7 @@ int main()
         testHeightfieldGroundQuery();
         testHeightfieldGroundFaceQuery();
         testHeightfieldChunks();
+        testHeightfieldGravity();
         testRandomArray();
         testSharedMeshHandle();
         testWorld3DSubmission();
