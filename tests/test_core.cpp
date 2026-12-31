@@ -639,6 +639,38 @@ void testHeightfieldChunks()
                                                std::numeric_limits<float>::infinity()),
                 fractionalPlacement.z + 0.05f, fractionalPlacement),
             "a point just beyond the placed fractional Heightfield endpoint must remain outside");
+    const motor::Heightfield largePlacementEdge{2, 2,
+        {0.0f, 1.0f, 0.0f, 1.0f}, 0.1f};
+    const motor::Vec3 largePlacement{500000.0f, 0.0f, 500000.0f};
+    const float largeEndpoint = largePlacement.x + 1.0f * largePlacementEdge.spacing;
+    const auto largeEndpointHeight = motor::heightfieldGroundHeight(
+        largePlacementEdge, largeEndpoint, largePlacement.z + 0.05f,
+        largePlacement);
+    require(largeEndpointHeight && std::abs(*largeEndpointHeight - 1.0f) < 1.0e-6f,
+            "large placed fractional endpoint must interpolate the rendered edge exactly");
+    require(!motor::heightfieldGroundHeight(
+                largePlacementEdge,
+                std::nextafter(largeEndpoint, std::numeric_limits<float>::infinity()),
+                largePlacement.z + 0.05f, largePlacement),
+            "large placed fractional endpoint must reject the next representable outside point");
+    const motor::Heightfield largeSeam{3, 2,
+        {0.0f, 1.0f, 3.0f, 0.0f, 1.0f, 3.0f}, 0.1f};
+    const auto largeSeamChunks = motor::makeHeightfieldChunks(largeSeam, 1);
+    const float seamX = largePlacement.x + 1.0f * largeSeam.spacing;
+    const float seamZ = largePlacement.z + 0.05f;
+    const auto seamFace = motor::heightfieldGroundFace(
+        largeSeam, seamX, seamZ, largePlacement);
+    const auto& rightChunk = largeSeamChunks[1];
+    const auto rightFace = motor::heightfieldGroundFace(
+        motor::Heightfield{2, 2, {1.0f, 3.0f, 1.0f, 3.0f}, 0.1f},
+        seamX, seamZ,
+        {largePlacement.x + rightChunk.placement.x, 0.0f, largePlacement.z});
+    require(seamFace && rightFace && seamFace->height == rightFace->height &&
+                seamFace->normal == rightFace->normal && seamFace->height == 1.0f,
+            "large placed fractional seam must agree with the adjacent rendered chunk face");
+    require(seamFace->normal.x < -0.99f && seamFace->normal.y > 0.04f &&
+                seamFace->normal.y < 0.05f,
+            "large placed seam normal must use the rounded rendered cell width");
     const auto fractionalChunks = motor::makeHeightfieldChunks(fractional, 1);
     const auto fractionalWhole = motor::makeHeightfieldGeometry(fractional);
     for (std::size_t chunkIndex = 0; chunkIndex < fractionalChunks.size(); ++chunkIndex)

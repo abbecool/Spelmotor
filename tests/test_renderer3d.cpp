@@ -166,12 +166,17 @@ motor::Mat4 directionalProjection(float halfExtent, float nearPlane,
     return projection;
 }
 
-std::size_t countDifferentPixels(const Image& first, const Image& second,
-                                 int x, int y, int width, int height)
+void requireSameImageDimensions(const Image& first, const Image& second)
 {
     test::require(first.width == second.width && first.height == second.height &&
                       first.pixels.size() == second.pixels.size(),
                   "framebuffer comparisons require equal image dimensions");
+}
+
+std::size_t countDifferentPixels(const Image& first, const Image& second,
+                                 int x, int y, int width, int height)
+{
+    requireSameImageDimensions(first, second);
     std::size_t changed = 0;
     for (int row = y; row < y + height; ++row)
         for (int column = x; column < x + width; ++column)
@@ -253,6 +258,7 @@ Image renderShadowReceiver(motor::Engine& engine, motor::Renderer3D& renderer,
 
 std::size_t countPartialShadowPixels(const Image& lit, const Image& shadowed)
 {
+    requireSameImageDimensions(lit, shadowed);
     std::size_t partial = 0;
     for (std::size_t offset = 0; offset < lit.pixels.size(); offset += 4)
     {
@@ -271,6 +277,7 @@ std::size_t countPartialShadowPixels(const Image& lit, const Image& shadowed)
 
 std::size_t countDeepShadowPixels(const Image& lit, const Image& shadowed)
 {
+    requireSameImageDimensions(lit, shadowed);
     std::size_t deep = 0;
     for (std::size_t offset = 0; offset < lit.pixels.size(); offset += 4)
     {
@@ -287,6 +294,7 @@ std::size_t countDeepShadowPixels(const Image& lit, const Image& shadowed)
 
 std::uint64_t totalShadowDimming(const Image& lit, const Image& shadowed)
 {
+    requireSameImageDimensions(lit, shadowed);
     std::uint64_t dimming = 0;
     for (std::size_t offset = 0; offset < lit.pixels.size(); offset += 4)
         for (std::size_t channel = 0; channel < 3; ++channel)

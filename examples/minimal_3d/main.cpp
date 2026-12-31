@@ -418,6 +418,9 @@ std::size_t drawScene(motor::Engine& game, motor::ECS<>& world,
     auto& renderer = game.renderer3D();
     auto camera = spectator.camera();
     const bool inTerrain = mode == SceneMode::Terrain;
+    motor::CTransform3D raised;
+    raised.position = {500.0f, 34.0f, 430.0f};
+    raised.scale = {8.0f, 8.0f, 8.0f};
     if (inTerrain)
     {
         camera.setPerspective(60.0f, 0.1f, terrainFarPlane);
@@ -432,12 +435,7 @@ std::size_t drawScene(motor::Engine& game, motor::ECS<>& world,
             renderer.drawShadowDepth(mesh.mesh, transform);
         }
         if (includeRaisedObject)
-        {
-            motor::CTransform3D raised;
-            raised.position = {500.0f, 34.0f, 430.0f};
-            raised.scale = {8.0f, 8.0f, 8.0f};
             renderer.drawShadowDepth(raisedObject, raised);
-        }
         renderer.endShadowDepthPass();
     }
     renderer.beginPass();
@@ -463,9 +461,6 @@ std::size_t drawScene(motor::Engine& game, motor::ECS<>& world,
             ++visibleChunks;
             renderer.draw(mesh.mesh, transform, lit);
         }
-        motor::CTransform3D raised;
-        raised.position = {500.0f, 34.0f, 430.0f};
-        raised.scale = {8.0f, 8.0f, 8.0f};
         if (includeRaisedObject)
             renderer.draw(raisedObject, raised, lit);
     }
@@ -542,8 +537,14 @@ void presentStatus(motor::Engine& game, bool hasHudFont,
     }
 }
 
+int shadowPreviewSize(int width, int height)
+{
+    if (width <= 24 || height <= 24)
+        return 0;
+    return std::min({160, width - 24, height - 24});
+}
+
 void drawShadowPreview(motor::Engine& game, motor::Renderer3D& renderer,
-                       motor::ECS<>& terrain,
                        example3d::SpectatorControls& spectator,
                        motor::MeshHandle plane, motor::MeshHandle box,
                        int lightDirection, bool terrainScene)
@@ -552,11 +553,11 @@ void drawShadowPreview(motor::Engine& game, motor::Renderer3D& renderer,
         renderSyntheticShadowDepth(renderer, plane, box, lightDirection,
                                    spectator.position());
     const auto size = game.window().pixelSize();
-    if (size.w < 24 || size.h < 24)
+    const int previewSize = shadowPreviewSize(size.w, size.h);
+    if (previewSize == 0)
         return;
     renderer.setCamera(spectator.camera());
     renderer.beginPass();
-    const int previewSize = std::min({160, size.w - 24, size.h - 24});
     renderer.drawShadowDepthPreview(size.w - previewSize - 12, 12,
                                     previewSize, previewSize);
     renderer.endPass();
@@ -679,6 +680,9 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
               bool hasHudFont,
               const std::string& hudFontName)
 {
+    if (shadowPreviewSize(24, 100) != 0 || shadowPreviewSize(100, 24) != 0 ||
+        shadowPreviewSize(25, 100) != 1 || shadowPreviewSize(100, 25) != 1)
+        throw std::runtime_error("shadow preview sizing mishandled its viewport guard");
     if (renderer.shadowDepthTargetSize() != std::pair<int, int>{4096, 4096})
         throw std::runtime_error("Shadow depth target did not start at 4096 by 4096");
     verifyWalkingDemo(field);
@@ -703,7 +707,7 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
             [&](bool) {
                 drawScene(game, terrain, spectator, SceneMode::Terrain,
                           false, raisedObject, 0);
-                drawShadowPreview(game, renderer, terrain, spectator, plane,
+                drawShadowPreview(game, renderer, spectator, plane,
                                   raisedObject, 0, true);
             });
         const auto drawable = game.window().pixelSize();
@@ -735,7 +739,7 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
             throw std::runtime_error("Returning the terrain view reproduced a stale shadow frame");
         game.beginFrame({91, 174, 218, 255});
         drawScene(game, terrain, spectator, SceneMode::Terrain, false, raisedObject, 0);
-        drawShadowPreview(game, renderer, terrain, spectator, plane,
+        drawShadowPreview(game, renderer, spectator, plane,
                           raisedObject, 0, true);
         const auto stats = renderer.stats();
         if (stats.drawCalls != terrainDrawables || stats.triangles != terrainTriangles)
@@ -1018,7 +1022,7 @@ int main(int argc, char** argv)
                                        inTerrain ? SceneMode::Terrain : SceneMode::Playground,
                                        culling, box, lightDirection);
         if (shadowPreview)
-            drawShadowPreview(game, renderer, terrain, spectator, plane, box,
+            drawShadowPreview(game, renderer, spectator, plane, box,
                               lightDirection, inTerrain);
         const auto stats = renderer.stats();
         const auto loaded = inTerrain ? terrainScene.entities.size() : 0;

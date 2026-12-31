@@ -11,6 +11,7 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace motor
@@ -334,33 +335,41 @@ inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
         return std::nullopt;
     }
 
-    const float maxWorldX = placement.x +
-        static_cast<float>(heightfield.columns - 1) * heightfield.spacing;
-    const float maxWorldZ = placement.z +
-        static_cast<float>(heightfield.rows - 1) * heightfield.spacing;
+    const auto sampleWorldCoordinate = [spacing = heightfield.spacing](
+                                          float origin, std::size_t index) {
+        return origin + static_cast<float>(index) * spacing;
+    };
+    const float maxWorldX = sampleWorldCoordinate(placement.x, heightfield.columns - 1);
+    const float maxWorldZ = sampleWorldCoordinate(placement.z, heightfield.rows - 1);
     if (worldX < placement.x || worldZ < placement.z ||
         worldX > maxWorldX || worldZ > maxWorldZ)
     {
         return std::nullopt;
     }
-    // Match the inclusive float world bounds used by character movement.
-    // Rounded world endpoints can map to a sample just beyond the exact grid
-    // extent when converted back in double precision.
-    const double maxX = static_cast<double>(heightfield.columns - 1);
-    const double maxZ = static_cast<double>(heightfield.rows - 1);
-    const double sampleX = (static_cast<double>(worldX) - placement.x) /
-                           heightfield.spacing;
-    const double sampleZ = (static_cast<double>(worldZ) - placement.z) /
-                           heightfield.spacing;
-    const double clampedX = std::clamp(sampleX, 0.0, maxX);
-    const double clampedZ = std::clamp(sampleZ, 0.0, maxZ);
-
-    const std::size_t column = std::min(static_cast<std::size_t>(clampedX),
-                                        heightfield.columns - 2);
-    const std::size_t row = std::min(static_cast<std::size_t>(clampedZ),
-                                     heightfield.rows - 2);
-    const double localX = clampedX - column;
-    const double localZ = clampedZ - row;
+    const auto cellAt = [&](float origin, std::size_t count, float query) {
+        std::size_t low = 0;
+        std::size_t high = count;
+        while (low < high)
+        {
+            const std::size_t middle = low + (high - low) / 2;
+            if (sampleWorldCoordinate(origin, middle) <= query)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        const std::size_t index = low == count ? count - 2 : low - 1;
+        const float first = sampleWorldCoordinate(origin, index);
+        const float second = sampleWorldCoordinate(origin, index + 1);
+        const float width = second - first;
+        if (!(width > 0.0f))
+            return std::pair<std::size_t, double>{count, 0.0};
+        return std::pair<std::size_t, double>{
+            index, (static_cast<double>(query) - first) / width};
+    };
+    const auto [column, localX] = cellAt(placement.x, heightfield.columns, worldX);
+    const auto [row, localZ] = cellAt(placement.z, heightfield.rows, worldZ);
+    if (column >= heightfield.columns - 1 || row >= heightfield.rows - 1)
+        return std::nullopt;
     const auto elevation = [&](std::size_t sampleColumn, std::size_t sampleRow) {
         return static_cast<double>(heightfield.elevations[
             sampleRow * heightfield.columns + sampleColumn]);
@@ -375,12 +384,14 @@ inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
 
     // Mesh generation uses triangles UL-LL-LR and UL-LR-UR. The diagonal is
     // localX == localZ, so select the exact rendered triangle at the query.
-    const double spacing = heightfield.spacing;
+    const float cellWidthX = sampleWorldCoordinate(placement.x, column + 1) -
+                             sampleWorldCoordinate(placement.x, column);
+    const float cellWidthZ = sampleWorldCoordinate(placement.z, row + 1) -
+                             sampleWorldCoordinate(placement.z, row);
     const Vec3 ul{0.0f, static_cast<float>(upperLeft), 0.0f};
-    const Vec3 ur{static_cast<float>(spacing), static_cast<float>(upperRight), 0.0f};
-    const Vec3 ll{0.0f, static_cast<float>(lowerLeft), static_cast<float>(spacing)};
-    const Vec3 lr{static_cast<float>(spacing), static_cast<float>(lowerRight),
-                  static_cast<float>(spacing)};
+    const Vec3 ur{cellWidthX, static_cast<float>(upperRight), 0.0f};
+    const Vec3 ll{0.0f, static_cast<float>(lowerLeft), cellWidthZ};
+    const Vec3 lr{cellWidthX, static_cast<float>(lowerRight), cellWidthZ};
     const bool lowerTriangle = localZ >= localX;
     const Vec3 a = ul;
     const Vec3 b = lowerTriangle ? ll : lr;

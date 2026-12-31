@@ -7,8 +7,9 @@ directional flat lighting and a raised colored box makes the heightfield's
 elevation visible. Press L in terrain to cycle the light direction through
 north, west, south and east; compare the same ridge or slope after each press
 to see its faces brighten and darken. Press P to toggle a 160 by 160 pixel
-debug view of the 4096 by 4096 directional depth target, rendered from a
-synthetic plane and raised box. The map covers a 300 m square centered on the
+debug view of the 4096 by 4096 directional depth target. In terrain it shows
+the current terrain and raised box; in the playground it shows a synthetic
+plane and raised box. The map covers a 300 m square centered on the
 spectator in light space. Its center advances in whole shadow texels for
 stable movement, follows spectator altitude, and fades shadowing through the
 outer 8 percent of the map so directional light continues beyond coverage.
