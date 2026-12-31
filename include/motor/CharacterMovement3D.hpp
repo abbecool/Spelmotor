@@ -33,7 +33,7 @@ void updateHeightfieldCharacterMovement(ECS<Offset>& world,
                                         float viewYawRadians,
                                         Vec3 placement = {})
 {
-    detail::validateHeightfield(heightfield);
+    detail::validateHeightfieldShape(heightfield);
     if (!std::isfinite(deltaSeconds) || deltaSeconds < 0.0f ||
         !std::isfinite(viewYawRadians) || !std::isfinite(placement.x) ||
         !std::isfinite(placement.y) || !std::isfinite(placement.z))

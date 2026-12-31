@@ -36,10 +36,12 @@ constexpr std::uint64_t terrainTriangles = expectedTriangles + 12;
 
 motor::Vec3 terrainLightDirection(int direction)
 {
+    constexpr float horizontal = 0.5f;
+    constexpr float vertical = 0.70710678f;
     constexpr motor::Vec3 directions[] = {
-        {0.0f, 0.0f, 1.0f}, {-1.0f, 0.0f, 0.0f},
-        {0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}};
-    return directions[direction % 4];
+        {horizontal, vertical, horizontal}, {-horizontal, vertical, horizontal},
+        {-horizontal, vertical, -horizontal}, {horizontal, vertical, -horizontal}};
+    return directions[(direction % 4 + 4) % 4];
 }
 
 void renderSyntheticShadowDepth(motor::Renderer3D& renderer,
@@ -426,6 +428,7 @@ std::size_t drawScene(motor::Engine& game, motor::ECS<>& world,
         const motor::ViewFrustum3D frustum(camera, size.w, size.h);
         motor::Material3D lit;
         lit.lightingEnabled = true;
+        lit.shadowsEnabled = true;
         lit.lightDirection = terrainLightDirection(lightDirection);
         for (const auto& [entity, mesh, transform] :
              world.constView<motor::CMesh, motor::CTransform3D>())
@@ -519,18 +522,40 @@ void presentStatus(motor::Engine& game, bool hasHudFont,
 }
 
 void drawShadowPreview(motor::Engine& game, motor::Renderer3D& renderer,
+                       motor::ECS<>& terrain,
                        example3d::SpectatorControls& spectator,
                        motor::MeshHandle plane, motor::MeshHandle box,
-                       int lightDirection)
+                       int lightDirection, bool terrainScene)
 {
-    renderSyntheticShadowDepth(renderer, plane, box, lightDirection,
-                               spectator.position());
+    if (terrainScene)
+    {
+        const motor::DirectionalShadowCoverage3D coverage;
+        const auto lightViewProjection = coverage.lightViewProjection(
+            spectator.position(), terrainLightDirection(lightDirection));
+        renderer.beginShadowDepthPass(lightViewProjection);
+        for (const auto& [entity, mesh, transform] :
+             terrain.constView<motor::CMesh, motor::CTransform3D>())
+        {
+            (void)entity;
+            renderer.drawShadowDepth(mesh.mesh, transform);
+        }
+        motor::CTransform3D raised;
+        raised.position = {500.0f, 34.0f, 430.0f};
+        raised.scale = {8.0f, 8.0f, 8.0f};
+        renderer.drawShadowDepth(box, raised);
+        renderer.endShadowDepthPass();
+    }
+    else
+        renderSyntheticShadowDepth(renderer, plane, box, lightDirection,
+                                   spectator.position());
     const auto size = game.window().pixelSize();
-    if (size.w <= 0 || size.h <= 0)
+    if (size.w < 24 || size.h < 24)
         return;
     renderer.setCamera(spectator.camera());
     renderer.beginPass();
-    renderer.drawShadowDepthPreview(size.w - 172, 12, 160, 160);
+    const int previewSize = std::min({160, size.w - 24, size.h - 24});
+    renderer.drawShadowDepthPreview(size.w - previewSize - 12, 12,
+                                    previewSize, previewSize);
     renderer.endPass();
 }
 
@@ -645,9 +670,24 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
             terrain.ViewEntities<motor::CMesh, motor::CTransform3D>().size() != expectedChunks)
             throw std::runtime_error("Terrain Scene must have one entity per chunk");
         spectator.setPosition({500.0f, 90.0f, 530.0f});
+        const auto previewOff = example3d::renderPose(
+            game, spectator, spectator.position(), false,
+            [&](bool) { drawScene(game, terrain, spectator, SceneMode::Terrain,
+                                  false, raisedObject, 0); });
+        const auto previewOn = example3d::renderPose(
+            game, spectator, spectator.position(), false,
+            [&](bool) {
+                drawScene(game, terrain, spectator, SceneMode::Terrain,
+                          false, raisedObject, 0);
+                drawShadowPreview(game, renderer, terrain, spectator, plane,
+                                  raisedObject, 0, true);
+            });
+        if (changedRgbPixels(previewOff, previewOn) < 20)
+            throw std::runtime_error("Terrain shadow preview showed no visible depth variation");
         game.beginFrame({91, 174, 218, 255});
         drawScene(game, terrain, spectator, SceneMode::Terrain, false, raisedObject, 0);
-        drawShadowPreview(game, renderer, spectator, plane, raisedObject, 0);
+        drawShadowPreview(game, renderer, terrain, spectator, plane,
+                          raisedObject, 0, true);
         const auto stats = renderer.stats();
         if (stats.drawCalls != terrainDrawables || stats.triangles != terrainTriangles)
             throw std::runtime_error("OpenGL terrain draw totals did not include chunks and raised object");
@@ -929,8 +969,8 @@ int main(int argc, char** argv)
                                        inTerrain ? SceneMode::Terrain : SceneMode::Playground,
                                        culling, box, lightDirection);
         if (shadowPreview)
-            drawShadowPreview(game, renderer, spectator, plane, box,
-                              lightDirection);
+            drawShadowPreview(game, renderer, terrain, spectator, plane, box,
+                              lightDirection, inTerrain);
         const auto stats = renderer.stats();
         const auto loaded = inTerrain ? terrainScene.entities.size() : 0;
         const std::string statsLine = inTerrain

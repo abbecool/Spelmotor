@@ -495,6 +495,56 @@ void OpenGLRenderer3D::draw(MeshHandle handle, const Mat4& model,
     m_stats.triangles += submitted / 3;
 }
 
+void OpenGLRenderer3D::draw(MeshHandle handle, const Mat4& model,
+                            ShaderHandle shader,
+                            const ShaderParameters& parameters)
+{
+    if (!m_passOpen || m_shadowDepthPassOpen)
+        throw std::logic_error("3D geometry can only be drawn inside a 3D pass.");
+    const auto mesh = m_meshes.find(handle.value);
+    if (mesh == m_meshes.end())
+        throw std::invalid_argument("MeshHandle does not belong to this Renderer3D.");
+    const auto program = m_customPrograms.find(shader.value);
+    if (program == m_customPrograms.end())
+        throw std::invalid_argument("ShaderHandle does not refer to a live shader in this Renderer3D.");
+    int width = 0;
+    int height = 0;
+    SDL_GetWindowSizeInPixels(m_window, &width, &height);
+    if (width <= 0 || height <= 0) return;
+    glViewport(0, 0, width, height);
+    const Mat4 view = m_camera.viewMatrix();
+    const Mat4 projection = m_camera.projectionMatrix(width, height);
+    glUseProgram(program->second);
+    const auto setMatrix = [&](const char* name, const Mat4& value) {
+        const GLint location = glGetUniformLocation(program->second, name);
+        if (location >= 0)
+            glUniformMatrix4fv(location, 1, GL_FALSE, value.elements.data());
+    };
+    setMatrix("uView", view);
+    setMatrix("uProjection", projection);
+    setMatrix("uModel", model);
+    for (const auto& parameter : parameters.entries())
+    {
+        const GLint location = glGetUniformLocation(program->second,
+                                                     parameter.name.c_str());
+        if (location < 0) continue;
+        std::visit([location](const auto& value) {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, float>) glUniform1f(location, value);
+            else if constexpr (std::is_same_v<T, int>) glUniform1i(location, value);
+            else if constexpr (std::is_same_v<T, Vec3>)
+                glUniform3f(location, value.x, value.y, value.z);
+            else glUniformMatrix4fv(location, 1, GL_FALSE, value.elements.data());
+        }, parameter.value);
+    }
+    glBindVertexArray(mesh->second.vertexArray);
+    glDrawElements(GL_TRIANGLES, mesh->second.indexCount, GL_UNSIGNED_INT, nullptr);
+    ++m_stats.drawCalls;
+    const auto submitted = static_cast<std::uint64_t>(mesh->second.indexCount);
+    m_stats.submittedIndices += submitted;
+    m_stats.triangles += submitted / 3;
+}
+
 void OpenGLRenderer3D::beginShadowDepthPass(const Mat4& lightViewProjection)
 {
     ensureRendererContext("shadow depth pass");

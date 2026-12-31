@@ -120,6 +120,8 @@ public:
     void draw(MeshHandle mesh, const Mat4& model) override;
     void draw(MeshHandle mesh, const Mat4& model,
               const Material3D& material) override;
+    void draw(MeshHandle mesh, const Mat4& model, ShaderHandle shader,
+              const ShaderParameters& parameters = {}) override;
     void beginShadowDepthPass(const Mat4& lightViewProjection) override;
     void drawShadowDepth(MeshHandle mesh, const Mat4& model) override;
     void endShadowDepthPass() override;

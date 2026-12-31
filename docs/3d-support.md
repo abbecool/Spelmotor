@@ -95,7 +95,7 @@ Test public behavior through known math and projection results, transform outcom
 
 ## Phase 2 · Optional custom shader compilation
 
-As a narrow OpenGL-specific exception to the backend-independent 3D interface, a Game may compile and release a GLSL program through `Renderer3D` when it selects the OpenGL driver. This API reports vertex, fragment and program-link diagnostics and owns the compiled program until release or renderer destruction. It does not select or bind that program for mesh draws; the existing default unlit pipeline remains unchanged. Ordinary Games still need no shader source or graphics API calls.
+As a narrow OpenGL-specific exception to the backend-independent 3D interface, a Game may compile and release a GLSL program through `Renderer3D` when it selects the OpenGL driver. This API reports vertex, fragment and program-link diagnostics and owns the compiled program until release or renderer destruction. `draw(mesh, model, shader, parameters)` selects a custom program for that draw. The optional `ShaderParameters` values support `float`, `int`, `Vec3` and `Mat4` uniforms; the program may also declare `uView`, `uProjection` and `uModel` matrix uniforms, which motor fills when present. The ordinary draw overloads continue to use the built-in vertex-color/material pipeline. Ordinary Games still need no shader source or graphics API calls.
 
 ## Phase 3 · Directional shadow-depth diagnostics
 

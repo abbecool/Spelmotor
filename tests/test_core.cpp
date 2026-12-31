@@ -627,6 +627,9 @@ void testHeightfieldChunks()
             "sloped partial chunks must report tight local bounds from their shared samples");
 
     const motor::Heightfield fractional{9, 3, std::vector<float>(27, 0.0f), 0.1f};
+    const motor::Heightfield fractionalEdge{4, 2, std::vector<float>(8, 0.0f), 0.1f};
+    require(motor::heightfieldGroundHeight(fractionalEdge, 3.0f * 0.1f, 0.05f).has_value(),
+            "rounded float spacing at the final Heightfield sample must remain queryable");
     const auto fractionalChunks = motor::makeHeightfieldChunks(fractional, 1);
     const auto fractionalWhole = motor::makeHeightfieldGeometry(fractional);
     for (std::size_t chunkIndex = 0; chunkIndex < fractionalChunks.size(); ++chunkIndex)
@@ -685,6 +688,16 @@ void testHeightfieldGravity()
                 world.getComponent<motor::CCharacterGravity3D>(buried).verticalVelocity == 0.0f &&
                 world.getComponent<motor::CCharacterGravity3D>(buried).grounded,
             "a character starting below ground must be resolved at its feet");
+
+    const motor::Heightfield decimalGround{2, 2, {0.1f, 0.1f, 0.1f, 0.1f}, 1.0f};
+    const auto decimalContact = world.addEntity();
+    world.addComponent<motor::CTransform3D>(decimalContact).position = {0.5f, 1.8f, 0.5f};
+    auto& decimalGravity = world.addComponent<motor::CCharacterGravity3D>(decimalContact);
+    decimalGravity.footOffset = 1.7f;
+    decimalGravity.grounded = true;
+    motor::updateHeightfieldGravity(world, decimalGround, 0.0f);
+    require(decimalGravity.grounded && decimalGravity.verticalVelocity == 0.0f,
+            "zero-time gravity update must preserve decimal grounded contact after float rounding");
 
     for (int frame = 0; frame < 180; ++frame)
         motor::updateHeightfieldGravity(world, ground, frame % 2 == 0 ? 0.005f : 0.035f);

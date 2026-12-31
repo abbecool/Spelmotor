@@ -138,7 +138,7 @@ struct HeightfieldChunkDimensions
     std::size_t chunksZ;
 };
 
-inline void validateHeightfield(const Heightfield& heightfield)
+inline void validateHeightfieldShape(const Heightfield& heightfield)
 {
     if (heightfield.columns < 2 || heightfield.rows < 2)
     {
@@ -168,19 +168,20 @@ inline void validateHeightfield(const Heightfield& heightfield)
     {
         throw std::length_error("Heightfield geometry exceeds supported index counts");
     }
-    for (const float elevation : heightfield.elevations)
-    {
-        if (!std::isfinite(elevation))
-        {
-            throw std::invalid_argument("Heightfield elevations must be finite");
-        }
-    }
     const float maxX = static_cast<float>(heightfield.columns - 1) * heightfield.spacing;
     const float maxZ = static_cast<float>(heightfield.rows - 1) * heightfield.spacing;
     if (!std::isfinite(maxX) || !std::isfinite(maxZ))
     {
         throw std::length_error("Heightfield positions exceed the supported coordinate range");
     }
+}
+
+inline void validateHeightfield(const Heightfield& heightfield)
+{
+    validateHeightfieldShape(heightfield);
+    for (const float elevation : heightfield.elevations)
+        if (!std::isfinite(elevation))
+            throw std::invalid_argument("Heightfield elevations must be finite");
 }
 
 inline HeightfieldChunkDimensions heightfieldChunkDimensions(
@@ -325,7 +326,7 @@ inline Geometry3D makeHeightfieldGeometry(const Heightfield& heightfield)
 inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
     const Heightfield& heightfield, float worldX, float worldZ, Vec3 placement = {})
 {
-    detail::validateHeightfield(heightfield);
+    detail::validateHeightfieldShape(heightfield);
     if (!std::isfinite(worldX) || !std::isfinite(worldZ) ||
         !std::isfinite(placement.x) || !std::isfinite(placement.y) ||
         !std::isfinite(placement.z))
@@ -339,17 +340,24 @@ inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
                            heightfield.spacing;
     const double maxX = static_cast<double>(heightfield.columns - 1);
     const double maxZ = static_cast<double>(heightfield.rows - 1);
-    if (sampleX < 0.0 || sampleZ < 0.0 || sampleX > maxX || sampleZ > maxZ)
+    const double toleranceX = 8.0 * std::numeric_limits<float>::epsilon() *
+                              std::max(1.0, maxX);
+    const double toleranceZ = 8.0 * std::numeric_limits<float>::epsilon() *
+                              std::max(1.0, maxZ);
+    if (sampleX < -toleranceX || sampleZ < -toleranceZ ||
+        sampleX > maxX + toleranceX || sampleZ > maxZ + toleranceZ)
     {
         return std::nullopt;
     }
+    const double clampedX = std::clamp(sampleX, 0.0, maxX);
+    const double clampedZ = std::clamp(sampleZ, 0.0, maxZ);
 
-    const std::size_t column = std::min(static_cast<std::size_t>(sampleX),
+    const std::size_t column = std::min(static_cast<std::size_t>(clampedX),
                                         heightfield.columns - 2);
-    const std::size_t row = std::min(static_cast<std::size_t>(sampleZ),
+    const std::size_t row = std::min(static_cast<std::size_t>(clampedZ),
                                      heightfield.rows - 2);
-    const double localX = sampleX - column;
-    const double localZ = sampleZ - row;
+    const double localX = clampedX - column;
+    const double localZ = clampedZ - row;
     const auto elevation = [&](std::size_t sampleColumn, std::size_t sampleRow) {
         return static_cast<double>(heightfield.elevations[
             sampleRow * heightfield.columns + sampleColumn]);
@@ -358,6 +366,9 @@ inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
     const double upperRight = elevation(column + 1, row);
     const double lowerLeft = elevation(column, row + 1);
     const double lowerRight = elevation(column + 1, row + 1);
+    if (!std::isfinite(upperLeft) || !std::isfinite(upperRight) ||
+        !std::isfinite(lowerLeft) || !std::isfinite(lowerRight))
+        throw std::invalid_argument("Heightfield elevations must be finite");
 
     // Mesh generation uses triangles UL-LL-LR and UL-LR-UR. The diagonal is
     // localX == localZ, so select the exact rendered triangle at the query.

@@ -34,6 +34,7 @@ void updateHeightfieldGravity(ECS<Offset>& world,
             "Gravity update interval and acceleration must be finite and non-negative");
     }
 
+    detail::validateHeightfieldShape(heightfield);
     for (auto [entity, transform, gravity] :
          world.template View<CTransform3D, CCharacterGravity3D>())
     {
@@ -48,7 +49,10 @@ void updateHeightfieldGravity(ECS<Offset>& world,
         const auto ground = heightfieldGroundHeight(
             heightfield, transform.position.x, transform.position.z, placement);
         const float feet = transform.position.y - gravity.footOffset;
-        if (ground && feet <= *ground)
+        const float contactTolerance = 8.0f * std::numeric_limits<float>::epsilon() *
+            std::max({1.0f, std::abs(feet), std::abs(ground.value_or(0.0f)),
+                      std::abs(gravity.footOffset)});
+        if (ground && feet <= *ground + contactTolerance)
         {
             transform.position.y = *ground + gravity.footOffset;
             gravity.verticalVelocity = 0.0f;
@@ -63,7 +67,7 @@ void updateHeightfieldGravity(ECS<Offset>& world,
         const auto updatedGround = heightfieldGroundHeight(
             heightfield, transform.position.x, transform.position.z, placement);
         if (updatedGround &&
-            transform.position.y - gravity.footOffset <= *updatedGround)
+            transform.position.y - gravity.footOffset <= *updatedGround + contactTolerance)
         {
             transform.position.y = *updatedGround + gravity.footOffset;
             gravity.verticalVelocity = 0.0f;

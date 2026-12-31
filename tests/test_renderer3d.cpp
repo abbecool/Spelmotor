@@ -914,6 +914,53 @@ int main()
         void main() { fragColor = vec4(1.0); }
     )";
     const auto customShader = pass.createShader(validVertex, validFragment);
+    constexpr const char* selectableVertex = R"(
+        #version 330 core
+        layout(location = 0) in vec3 aPosition;
+        layout(location = 1) in vec4 aColor;
+        uniform mat4 uView;
+        uniform mat4 uProjection;
+        uniform mat4 uModel;
+        void main() { gl_Position = uProjection * uView * uModel * vec4(aPosition, 1.0); }
+    )";
+    constexpr const char* selectableFragment = R"(
+        #version 330 core
+        uniform float uIntensity;
+        out vec4 fragColor;
+        void main() { fragColor = vec4(uIntensity, 0.0, 1.0, 1.0); }
+    )";
+    const auto selectableShader = pass.createShader(selectableVertex, selectableFragment);
+    const auto selectableMesh = pass.createMesh(motor::Geometry3D{
+        {{{-0.35f, -0.35f, -3.0f}, {12, 210, 80, 255}},
+         {{0.35f, -0.35f, -3.0f}, {12, 210, 80, 255}},
+         {{0.0f, 0.35f, -3.0f}, {12, 210, 80, 255}}}, {0, 1, 2}});
+    engine.beginFrame({17, 29, 43, 255});
+    pass.beginPass();
+    pass.draw(selectableMesh, motor::Mat4::translation({-1.0f, 0.0f, 0.0f}));
+    motor::ShaderParameters shaderParameters;
+    shaderParameters.set("uIntensity", 1.0f);
+    pass.draw(selectableMesh, motor::Mat4::identity(), selectableShader,
+              shaderParameters);
+    pass.draw(selectableMesh, motor::Mat4::translation({1.0f, 0.0f, 0.0f}));
+    pass.endPass();
+    const auto [selectableWidth, selectableHeight] = drawableSize();
+    const auto selectableImage = readPixels(selectableWidth, selectableHeight, GL_BACK);
+    engine.endFrame();
+    test::require(countColor(selectableImage, {255, 0, 255}) > 20,
+                  "custom ShaderHandle draw did not use the selected shader");
+    test::require(countColor(selectableImage, {12, 210, 80}) > 20,
+                  "default drawing after a custom shader did not restore the built-in pipeline");
+    pass.releaseMesh(selectableMesh);
+    pass.releaseShader(selectableShader);
+    bool releasedShaderRejected = false;
+    engine.beginFrame({17, 29, 43, 255});
+    pass.beginPass();
+    try { pass.draw(pass.createBox(), motor::Mat4::identity(), selectableShader); }
+    catch (const std::invalid_argument&) { releasedShaderRejected = true; }
+    pass.endPass();
+    engine.endFrame();
+    test::require(releasedShaderRejected,
+                  "released ShaderHandle remained selectable for a draw");
     pass.releaseShader(customShader);
     bool vertexDiagnostic = false;
     try { (void)pass.createShader("#version 330 core\nvoid main() { broken }", validFragment); }
