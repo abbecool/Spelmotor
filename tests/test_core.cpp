@@ -522,6 +522,45 @@ void testHeightfieldGroundQuery()
             "ground query must include the far outer corner");
 }
 
+void testHeightfieldGroundFaceQuery()
+{
+    const auto query = [](const motor::Heightfield& field, float x, float z) {
+        return motor::heightfieldGroundFace(field, x, z);
+    };
+    const motor::Heightfield flat{2, 2, {0.0f, 0.0f, 0.0f, 0.0f}, 2.0f};
+    const auto flatFace = query(flat, 1.0f, 1.0f);
+    require(flatFace && flatFace->normal == motor::Vec3{0.0f, 1.0f, 0.0f} &&
+                flatFace->inclinationRadians == 0.0f,
+            "horizontal terrain face must report an upward unit normal and zero inclination");
+
+    // One meter of physical rise over two meters horizontally is a 26.565 degree slope.
+    const motor::Heightfield risingX{2, 2, {0.0f, 1.0f, 0.0f, 1.0f}, 2.0f};
+    const auto risingFace = query(risingX, 1.5f, 0.5f);
+    const float expectedComponent = 1.0f / std::sqrt(5.0f);
+    require(risingFace && std::abs(risingFace->normal.x + expectedComponent) < 1e-5f &&
+                std::abs(risingFace->normal.y - 2.0f * expectedComponent) < 1e-5f &&
+                std::abs(risingFace->normal.z) < 1e-5f &&
+                std::abs(risingFace->inclinationRadians - std::atan(0.5f)) < 1e-5f,
+            "face normal and inclination must use physical Heightfield spacing");
+
+    const motor::Heightfield fallingX{2, 2, {1.0f, 0.0f, 1.0f, 0.0f}, 2.0f};
+    const auto fallingFace = query(fallingX, 0.5f, 0.5f);
+    require(fallingFace && fallingFace->normal.x > 0.0f && fallingFace->normal.y > 0.0f &&
+                std::abs(fallingFace->inclinationRadians - std::atan(0.5f)) < 1e-5f,
+            "opposing terrain faces must retain upward winding and opposite horizontal normals");
+
+    const motor::Heightfield diagonal{2, 2, {0.0f, 1.0f, 2.0f, 4.0f}, 1.0f};
+    const auto onDiagonal = query(diagonal, 0.5f, 0.5f);
+    const auto onOuterEdge = query(diagonal, 1.0f, 0.25f);
+    require(onDiagonal && onOuterEdge && onDiagonal->normal.y > 0.0f &&
+                std::abs(onDiagonal->normal.x + 2.0f / 3.0f) < 1e-5f &&
+                std::abs(onDiagonal->normal.z + 2.0f / 3.0f) < 1e-5f &&
+                std::abs(onDiagonal->normal.length() - 1.0f) < 1e-5f &&
+                onOuterEdge->normal.y > 0.0f && !query(diagonal, 1.001f, 0.5f) &&
+                !query(diagonal, 0.5f, -0.001f),
+            "face query must select the rendered triangle on diagonals and edges and reject outside points");
+}
+
 void testHeightfieldChunks()
 {
     std::vector<float> elevations(101 * 101, 0.0f);
@@ -969,6 +1008,7 @@ int main()
         testPrimitiveGeometry();
         testHeightfieldGeometry();
         testHeightfieldGroundQuery();
+        testHeightfieldGroundFaceQuery();
         testHeightfieldChunks();
         testRandomArray();
         testSharedMeshHandle();

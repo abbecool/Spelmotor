@@ -110,6 +110,15 @@ struct Heightfield
     float spacing = 1.0f;
 };
 
+// The rendered terrain triangle at a horizontal query position. Inclination
+// is the angle from world-up, in radians.
+struct HeightfieldGroundFace
+{
+    float height = 0.0f;
+    Vec3 normal{0.0f, 1.0f, 0.0f};
+    float inclinationRadians = 0.0f;
+};
+
 // A renderer-independent Terrain chunk. Geometry and bounds are local to the
 // chunk; placement is the chunk origin in the Heightfield's coordinate space.
 struct TerrainChunk
@@ -310,13 +319,11 @@ inline Geometry3D makeHeightfieldGeometry(const Heightfield& heightfield)
     return detail::makeHeightfieldChunkValidated(heightfield, 0, 0, regionSize).geometry;
 }
 
-// Returns the rendered terrain height at a world-space horizontal position.
+// Returns the rendered terrain face at a world-space horizontal position.
 // The Heightfield is laid out from placement along +X and +Z. Positions on
 // the outer sample edges are included; positions outside the grid return nullopt.
-inline std::optional<float> heightfieldGroundHeight(const Heightfield& heightfield,
-                                                    float worldX,
-                                                    float worldZ,
-                                                    Vec3 placement = {})
+inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
+    const Heightfield& heightfield, float worldX, float worldZ, Vec3 placement = {})
 {
     detail::validateHeightfield(heightfield);
     if (!std::isfinite(worldX) || !std::isfinite(worldZ) ||
@@ -353,13 +360,36 @@ inline std::optional<float> heightfieldGroundHeight(const Heightfield& heightfie
     const double lowerRight = elevation(column + 1, row + 1);
 
     // Mesh generation uses triangles UL-LL-LR and UL-LR-UR. The diagonal is
-    // localX == localZ, so interpolate from the matching triangle plane.
-    const double localHeight = localZ >= localX
+    // localX == localZ, so select the exact rendered triangle at the query.
+    const double spacing = heightfield.spacing;
+    const Vec3 ul{0.0f, static_cast<float>(upperLeft), 0.0f};
+    const Vec3 ur{static_cast<float>(spacing), static_cast<float>(upperRight), 0.0f};
+    const Vec3 ll{0.0f, static_cast<float>(lowerLeft), static_cast<float>(spacing)};
+    const Vec3 lr{static_cast<float>(spacing), static_cast<float>(lowerRight),
+                  static_cast<float>(spacing)};
+    const bool lowerTriangle = localZ >= localX;
+    const Vec3 a = ul;
+    const Vec3 b = lowerTriangle ? ll : lr;
+    const Vec3 c = lowerTriangle ? lr : ur;
+    const Vec3 normal = (b - a).cross(c - a).norm();
+    const double localHeight = lowerTriangle
         ? upperLeft * (1.0 - localZ) + lowerLeft * (localZ - localX) +
               lowerRight * localX
         : upperLeft * (1.0 - localX) + lowerRight * localZ +
               upperRight * (localX - localZ);
-    return static_cast<float>(localHeight + placement.y);
+    const float height = static_cast<float>(localHeight + placement.y);
+    return HeightfieldGroundFace{height, normal, std::acos(std::clamp(normal.y, -1.0f, 1.0f))};
+}
+
+inline std::optional<float> heightfieldGroundHeight(const Heightfield& heightfield,
+                                                    float worldX,
+                                                    float worldZ,
+                                                    Vec3 placement = {})
+{
+    const auto face = heightfieldGroundFace(heightfield, worldX, worldZ, placement);
+    if (!face)
+        return std::nullopt;
+    return face->height;
 }
 
 } // namespace motor
