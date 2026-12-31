@@ -390,6 +390,74 @@ void drawShadowPreview(motor::Engine& game, motor::Renderer3D& renderer,
     renderer.endPass();
 }
 
+std::size_t changedRgbPixels(const std::vector<unsigned char>& first,
+                             const std::vector<unsigned char>& second)
+{
+    if (first.size() != second.size())
+        return std::max(first.size(), second.size());
+    std::size_t changed = 0;
+    for (std::size_t offset = 0; offset + 2 < first.size(); offset += 4)
+        if (first[offset] != second[offset] ||
+            first[offset + 1] != second[offset + 1] ||
+            first[offset + 2] != second[offset + 2])
+            ++changed;
+    return changed;
+}
+
+void verifySyntheticShadowRendering(motor::Engine& game,
+                                    motor::Renderer3D& renderer,
+                                    example3d::SpectatorControls& spectator,
+                                    motor::MeshHandle plane,
+                                    motor::MeshHandle box)
+{
+    constexpr float receiverExtent = 12.0f;
+    motor::Camera3D light;
+    light.setPosition({10.0f, 3.0f, 0.0f});
+    light.lookAt({0.0f, 0.0f, 0.0f});
+    const auto lightViewProjection =
+        directionalLightProjection(12.0f, 12.0f, 0.1f, 40.0f) *
+        light.viewMatrix();
+    motor::Camera3D camera;
+    camera.setPosition({0.0f, 5.0f, 10.0f});
+    camera.setPerspective(24.0f, 0.1f, 100.0f);
+    camera.lookAt({0.0f, 0.0f, 0.0f});
+    const auto receiver = motor::Mat4::scale(
+        {receiverExtent, 1.0f, receiverExtent});
+
+    const auto renderReceiver = [&](bool shadowsEnabled, float casterX) {
+        return example3d::renderPose(
+            game, spectator, camera.position(), false,
+            [&](bool) {
+                renderer.beginShadowDepthPass(lightViewProjection);
+                renderer.drawShadowDepth(plane, receiver);
+                motor::CTransform3D caster;
+                caster.position = {casterX, 1.25f, 0.0f};
+                caster.scale = {1.0f, 2.5f, 1.0f};
+                renderer.drawShadowDepth(box, caster);
+                renderer.endShadowDepthPass();
+
+                renderer.setCamera(camera);
+                renderer.beginPass();
+                motor::Material3D material;
+                material.lightingEnabled = true;
+                material.shadowsEnabled = shadowsEnabled;
+                material.ambient = 0.25f;
+                material.directional = 0.75f;
+                material.lightDirection = {0.957826f, 0.287348f, 0.0f};
+                renderer.draw(plane, receiver, material);
+                renderer.endPass();
+            });
+    };
+
+    const auto unshadowed = renderReceiver(false, 6.0f);
+    const auto shadowed = renderReceiver(true, 6.0f);
+    if (changedRgbPixels(unshadowed, shadowed) < 80)
+        throw std::runtime_error("Synthetic off-camera box did not shadow the visible receiver");
+    const auto moved = renderReceiver(true, 7.5f);
+    if (changedRgbPixels(shadowed, moved) < 80)
+        throw std::runtime_error("Moving the synthetic box did not move its receiver shadow");
+}
+
 void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
               motor::ECS<>& playground, motor::ECS<>& terrain,
               example3d::SpectatorControls& spectator,
@@ -402,6 +470,7 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
         throw std::runtime_error("Shadow depth target did not start at 4096 by 4096");
     bool inTerrain = false;
     TerrainScene scene;
+    verifySyntheticShadowRendering(game, renderer, spectator, plane, raisedObject);
     for (int cycle = 0; cycle < 2; ++cycle)
     {
         switchScene(renderer, terrain, scene, inTerrain, spectator, field, true,
@@ -464,7 +533,8 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
     unloadTerrain(renderer, terrain, scene);
     std::cout << "GL smoke passed: shared borders, two terrain draw cycles with 100 "
                  "chunks plus a raised box (2,000,012 triangles), directional light "
-                 "pixel comparison, 4096-square shadow depth preview, two culled views, "
+                 "pixel comparison, off-camera and moving box-shadow receiver checks, "
+                 "4096-square shadow depth preview, two culled views, "
                  "two playground returns, and terrain shutdown.\n";
 }
 

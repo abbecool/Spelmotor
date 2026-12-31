@@ -78,13 +78,16 @@ void OpenGLRenderer3D::ensureProgram()
         uniform mat4 uView;
         uniform mat4 uProjection;
         uniform mat4 uModel;
+        uniform mat4 uShadowLightViewProjection;
         uniform vec4 uTint;
         out vec3 vWorldPosition;
+        out vec4 vShadowPosition;
         out vec4 vColor;
         void main() {
             vec4 worldPosition = uModel * vec4(aPosition, 1.0);
             gl_Position = uProjection * uView * worldPosition;
             vWorldPosition = worldPosition.xyz;
+            vShadowPosition = uShadowLightViewProjection * worldPosition;
             vColor = aColor * uTint;
         }
     )";
@@ -92,10 +95,13 @@ void OpenGLRenderer3D::ensureProgram()
         #version 330 core
         in vec4 vColor;
         in vec3 vWorldPosition;
+        in vec4 vShadowPosition;
         uniform bool uLightingEnabled;
+        uniform bool uShadowsEnabled;
         uniform float uAmbient;
         uniform float uDirectional;
         uniform vec3 uLightDirection;
+        uniform sampler2D uShadowDepthTexture;
         out vec4 fragColor;
         void main() {
             vec3 color = vColor.rgb;
@@ -103,7 +109,19 @@ void OpenGLRenderer3D::ensureProgram()
                 vec3 faceNormal = normalize(cross(dFdx(vWorldPosition),
                                                   dFdy(vWorldPosition)));
                 float diffuse = max(dot(faceNormal, normalize(uLightDirection)), 0.0);
-                color *= uAmbient + uDirectional * diffuse;
+                float visibility = 1.0;
+                if (uShadowsEnabled) {
+                    vec3 shadow = vShadowPosition.xyz / vShadowPosition.w;
+                    shadow = shadow * 0.5 + 0.5;
+                    bool insideShadowMap = shadow.x >= 0.0 && shadow.x <= 1.0 &&
+                                           shadow.y >= 0.0 && shadow.y <= 1.0 &&
+                                           shadow.z >= 0.0 && shadow.z <= 1.0;
+                    if (insideShadowMap) {
+                        float storedDepth = texture(uShadowDepthTexture, shadow.xy).r;
+                        visibility = shadow.z > storedDepth ? 0.0 : 1.0;
+                    }
+                }
+                color *= uAmbient + uDirectional * diffuse * visibility;
             }
             fragColor = vec4(color, vColor.a);
         }
@@ -114,9 +132,14 @@ void OpenGLRenderer3D::ensureProgram()
     m_modelUniform = glGetUniformLocation(m_program, "uModel");
     m_tintUniform = glGetUniformLocation(m_program, "uTint");
     m_lightingEnabledUniform = glGetUniformLocation(m_program, "uLightingEnabled");
+    m_shadowsEnabledUniform = glGetUniformLocation(m_program, "uShadowsEnabled");
     m_ambientUniform = glGetUniformLocation(m_program, "uAmbient");
     m_directionalUniform = glGetUniformLocation(m_program, "uDirectional");
     m_lightDirectionUniform = glGetUniformLocation(m_program, "uLightDirection");
+    m_shadowLightViewProjectionUniform =
+        glGetUniformLocation(m_program, "uShadowLightViewProjection");
+    m_shadowDepthTextureUniform =
+        glGetUniformLocation(m_program, "uShadowDepthTexture");
 }
 
 void OpenGLRenderer3D::ensureShadowDepthTarget()
@@ -416,12 +439,36 @@ void OpenGLRenderer3D::draw(MeshHandle handle, const Mat4& model,
                 material.tint.g / 255.0f, material.tint.b / 255.0f,
                 material.tint.a / 255.0f);
     glUniform1i(m_lightingEnabledUniform, material.lightingEnabled ? GL_TRUE : GL_FALSE);
+    const bool shadowsEnabled = material.lightingEnabled &&
+                                material.shadowsEnabled &&
+                                m_shadowDepthMapValid;
+    glUniform1i(m_shadowsEnabledUniform,
+                shadowsEnabled ? GL_TRUE : GL_FALSE);
     glUniform1f(m_ambientUniform, material.ambient);
     glUniform1f(m_directionalUniform, material.directional);
     glUniform3f(m_lightDirectionUniform, material.lightDirection.x,
                 material.lightDirection.y, material.lightDirection.z);
+    glUniformMatrix4fv(m_shadowLightViewProjectionUniform, 1, GL_FALSE,
+                       m_shadowLightViewProjection.elements.data());
+    glUniform1i(m_shadowDepthTextureUniform, 0);
+
+    GLint previousActiveTexture = GL_TEXTURE0;
+    GLint previousShadowDepthTexture = 0;
+    if (shadowsEnabled)
+    {
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActiveTexture);
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousShadowDepthTexture);
+        glBindTexture(GL_TEXTURE_2D, m_shadowDepthTexture);
+    }
     glBindVertexArray(found->second.vertexArray);
     glDrawElements(GL_TRIANGLES, found->second.indexCount, GL_UNSIGNED_INT, nullptr);
+    if (shadowsEnabled)
+    {
+        glBindTexture(GL_TEXTURE_2D,
+                      static_cast<GLuint>(previousShadowDepthTexture));
+        glActiveTexture(static_cast<GLenum>(previousActiveTexture));
+    }
     ++m_stats.drawCalls;
     const auto submitted = static_cast<std::uint64_t>(found->second.indexCount);
     m_stats.submittedIndices += submitted;
@@ -437,6 +484,8 @@ void OpenGLRenderer3D::beginShadowDepthPass(const Mat4& lightViewProjection)
 
     ensureShadowDepthTarget();
     ensureShadowDepthProgram();
+    m_shadowDepthMapValid = false;
+    m_shadowLightViewProjection = lightViewProjection;
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,
                   &m_previousShadowState.drawFramebuffer);
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,
@@ -514,6 +563,7 @@ void OpenGLRenderer3D::endShadowDepthPass()
     glBindVertexArray(static_cast<GLuint>(m_previousShadowState.vertexArray));
     glUseProgram(static_cast<GLuint>(m_previousShadowState.program));
     m_shadowDepthPassOpen = false;
+    m_shadowDepthMapValid = true;
 }
 
 void OpenGLRenderer3D::drawShadowDepthPreview(int x, int y, int width,

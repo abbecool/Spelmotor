@@ -37,6 +37,8 @@ struct Material3D
     float directional = 0.8f;
     // Direction from a surface toward the directional light, in world space.
     Vec3 lightDirection{0.0f, 0.0f, 1.0f};
+    // Shadowing is independent of lighting and disabled for existing materials.
+    bool shadowsEnabled = false;
 };
 
 // Identifies a linked custom shader owned by a Renderer3D. This value does not

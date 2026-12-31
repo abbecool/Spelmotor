@@ -182,6 +182,181 @@ std::size_t countDifferentPixels(const Image& first, const Image& second,
     return changed;
 }
 
+motor::Geometry3D makeRidgeGeometry()
+{
+    constexpr motor::Color ridgeColor{155, 110, 75, 255};
+    motor::Geometry3D ridge;
+    ridge.vertices = {
+        {{-0.65f, 0.0f, -4.0f}, ridgeColor},
+        {{0.0f, 1.5f, -4.0f}, ridgeColor},
+        {{0.65f, 0.0f, -4.0f}, ridgeColor},
+        {{-0.65f, 0.0f, 4.0f}, ridgeColor},
+        {{0.0f, 1.5f, 4.0f}, ridgeColor},
+        {{0.65f, 0.0f, 4.0f}, ridgeColor}};
+    ridge.indices = {0, 3, 4, 0, 4, 1,
+                     1, 4, 5, 1, 5, 2,
+                     0, 1, 2, 3, 5, 4};
+    return ridge;
+}
+
+Image renderShadowReceiver(motor::Engine& engine, motor::Renderer3D& renderer,
+                           motor::MeshHandle receiver, motor::MeshHandle caster,
+                           const motor::Mat4& casterModel,
+                           bool includeCasterInShadowMap,
+                           const motor::Material3D& material)
+{
+    motor::Camera3D light;
+    light.setPosition({10.0f, 3.0f, 0.0f});
+    light.lookAt({0.0f, 0.0f, 0.0f});
+    const auto lightViewProjection =
+        directionalProjection(12.0f, 0.1f, 40.0f) * light.viewMatrix();
+    renderer.beginShadowDepthPass(lightViewProjection);
+    const auto receiverModel = motor::Mat4::scale({12.0f, 1.0f, 12.0f});
+    renderer.drawShadowDepth(receiver, receiverModel);
+    if (includeCasterInShadowMap)
+        renderer.drawShadowDepth(caster, casterModel);
+    renderer.endShadowDepthPass();
+
+    motor::Camera3D camera;
+    camera.setPosition({0.0f, 5.0f, 10.0f});
+    camera.setPerspective(24.0f, 0.1f, 100.0f);
+    camera.lookAt({0.0f, 0.0f, 0.0f});
+    renderer.setCamera(camera);
+    engine.beginFrame({17, 29, 43, 255});
+    renderer.beginPass();
+    renderer.draw(receiver, receiverModel, material);
+    renderer.endPass();
+    const auto [width, height] = drawableSize();
+    auto image = readPixels(width, height, GL_BACK);
+    engine.endFrame();
+    return image;
+}
+
+void testMaterialShadows(motor::Engine& engine, motor::Renderer3D& renderer)
+{
+    const auto receiver = renderer.createPlane();
+    const auto box = renderer.createBox();
+    const auto ridge = renderer.createMesh(makeRidgeGeometry());
+
+    motor::Material3D lit;
+    lit.tint = {255, 255, 255, 255};
+    lit.lightingEnabled = true;
+    lit.ambient = 0.25f;
+    lit.directional = 0.75f;
+    lit.lightDirection = {0.957826f, 0.287348f, 0.0f};
+
+    const auto boxModel = [](float x) {
+        return motor::Mat4::translation({x, 1.25f, 0.0f}) *
+               motor::Mat4::scale({1.0f, 2.5f, 1.0f});
+    };
+    motor::Camera3D receiverCamera;
+    receiverCamera.setPosition({0.0f, 5.0f, 10.0f});
+    receiverCamera.setPerspective(24.0f, 0.1f, 100.0f);
+    receiverCamera.lookAt({0.0f, 0.0f, 0.0f});
+    const auto [cameraWidth, cameraHeight] = drawableSize();
+    const auto cameraViewProjection =
+        receiverCamera.projectionMatrix(cameraWidth, cameraHeight) *
+        receiverCamera.viewMatrix();
+    const auto casterNdc = cameraViewProjection.transformPoint(
+        {6.0f, 1.25f, 0.0f});
+    const auto receiverNdc = cameraViewProjection.transformPoint(
+        {-2.3f, 0.0f, 0.0f});
+    if (!(std::abs(casterNdc.x) > 1.0f &&
+          std::abs(receiverNdc.x) < 1.0f))
+        throw std::runtime_error(
+            "the shadow fixture must place its caster off camera and receiver in view (caster x=" +
+            std::to_string(casterNdc.x) + ", receiver x=" +
+            std::to_string(receiverNdc.x) + ")");
+
+    const auto withoutShadows = renderShadowReceiver(
+        engine, renderer, receiver, box, boxModel(6.0f), true, lit);
+    auto receivingMaterial = lit;
+    receivingMaterial.shadowsEnabled = true;
+    const auto withOffCameraBox = renderShadowReceiver(
+        engine, renderer, receiver, box, boxModel(6.0f), true,
+        receivingMaterial);
+    test::require(countDifferentPixels(withoutShadows, withOffCameraBox,
+                                       0, 0, withoutShadows.width,
+                                       withoutShadows.height) > 80,
+                  "an off-camera box did not cast onto the visible receiver");
+
+    const auto movedBox = renderShadowReceiver(
+        engine, renderer, receiver, box, boxModel(7.5f), true,
+        receivingMaterial);
+    test::require(countDifferentPixels(withOffCameraBox, movedBox,
+                                       0, 0, movedBox.width,
+                                       movedBox.height) > 80,
+                  "moving an off-camera box did not move its visible shadow");
+
+    const auto noCaster = renderShadowReceiver(
+        engine, renderer, receiver, box, boxModel(6.0f), false,
+        receivingMaterial);
+    test::require(countDifferentPixels(noCaster, withOffCameraBox,
+                                       0, 0, noCaster.width,
+                                       noCaster.height) > 80,
+                  "removing a caster did not remove its receiver shadow");
+
+    const auto withRidge = renderShadowReceiver(
+        engine, renderer, receiver, ridge,
+        motor::Mat4::translation({1.0f, 0.01f, 0.0f}), true,
+        receivingMaterial);
+    test::require(countDifferentPixels(noCaster, withRidge,
+                                       0, 0, noCaster.width,
+                                       noCaster.height) > 80,
+                  "a synthetic ridge did not cast a shadow on the receiver");
+
+    auto unlitShadowMaterial = receivingMaterial;
+    unlitShadowMaterial.lightingEnabled = false;
+    const auto unlitWithShadowPreference = renderShadowReceiver(
+        engine, renderer, receiver, box, boxModel(6.0f), true,
+        unlitShadowMaterial);
+    auto unlitMaterial = unlitShadowMaterial;
+    unlitMaterial.shadowsEnabled = false;
+    const auto unlitWithoutShadows = renderShadowReceiver(
+        engine, renderer, receiver, box, boxModel(6.0f), true,
+        unlitMaterial);
+    test::require(unlitWithShadowPreference.pixels == unlitWithoutShadows.pixels,
+                  "unlit material output changed when shadow preference was enabled");
+
+    auto disabledShadows = lit;
+    disabledShadows.shadowsEnabled = false;
+    const auto disabledOutput = renderShadowReceiver(
+        engine, renderer, receiver, box, boxModel(6.0f), true,
+        disabledShadows);
+    test::require(disabledOutput.pixels == withoutShadows.pixels,
+                  "disabled shadow output differed from the lit unshadowed output");
+
+    auto ambientOnly = receivingMaterial;
+    ambientOnly.directional = 0.0f;
+    const auto ambientWithCaster = renderShadowReceiver(
+        engine, renderer, receiver, box, boxModel(6.0f), true, ambientOnly);
+    const auto ambientWithoutCaster = renderShadowReceiver(
+        engine, renderer, receiver, box, boxModel(6.0f), false, ambientOnly);
+    test::require(ambientWithCaster.pixels == ambientWithoutCaster.pixels,
+                  "shadowing changed ambient output instead of only the direct term");
+
+    GLuint sentinelTexture = 0;
+    glGenTextures(1, &sentinelTexture);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, sentinelTexture);
+    glActiveTexture(GL_TEXTURE3);
+    (void)renderShadowReceiver(engine, renderer, receiver, box,
+                               boxModel(6.0f), true, receivingMaterial);
+    GLint restoredActiveTexture = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &restoredActiveTexture);
+    glActiveTexture(GL_TEXTURE0);
+    GLint restoredTexture = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &restoredTexture);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDeleteTextures(1, &sentinelTexture);
+    test::require(restoredActiveTexture == GL_TEXTURE3 &&
+                      restoredTexture == static_cast<GLint>(sentinelTexture),
+                  "shadow sampling did not restore the caller texture state");
+
+    renderer.releaseMesh(ridge);
+}
+
 void testShadowDepthPreview(motor::Engine& engine, motor::Renderer3D& renderer)
 {
     const auto size = renderer.shadowDepthTargetSize();
@@ -883,6 +1058,7 @@ int main()
     const auto [drawableWidth, drawableHeight] = drawableSize();
     glViewport(0, 0, drawableWidth, drawableHeight);
     testShadowDepthPreview(engine, pass);
+    testMaterialShadows(engine, pass);
     const auto withoutPass = drawFrame(engine, false);
     const auto withPass = drawFrame(engine, true);
     test::require(withoutPass.pixels == withPass.pixels,

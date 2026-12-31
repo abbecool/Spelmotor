@@ -105,3 +105,12 @@ through the depth-only path. After ending that pass, it can draw a bounded
 grayscale depth preview inside a normal 3D pass. The renderer restores the
 previous framebuffer and viewport when the depth pass ends. This diagnostic
 does not change the default unlit pipeline or the 2D renderer.
+
+`Material3D::shadowsEnabled` separately opts a lit draw into sampling the last
+completed directional depth pass. Shadowing suppresses only the direct
+directional term and remains disabled by default. The Game submits relevant
+receivers and casters—including off-camera casters—through that depth pass.
+Filtering and slope-aware bias are deferred to the next shadow issue. See
+[`materials-3d.md`](materials-3d.md) and
+[`shadow-casting-verification.md`](shadow-casting-verification.md) for the
+material contract and synthetic coverage.

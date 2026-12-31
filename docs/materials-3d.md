@@ -43,6 +43,23 @@ then default materials at distinct transforms. It checks captured framebuffer
 colours and bounds, then releases the shared mesh. The same test covers 2D
 draws queued before 3D and 2D overlays drawn after 3D.
 
+## Optional directional shadows
+
+`Material3D::shadowsEnabled` opts a lit draw into sampling the most recently
+completed directional depth pass. It defaults to false and does not change the
+default unlit or lighting-only paths. The pass caller submits both receivers
+and casters with `beginShadowDepthPass`, `drawShadowDepth`, and
+`endShadowDepthPass`, including relevant casters that are outside the camera
+view. A shadow suppresses only the direct directional term; ambient light,
+vertex colour, tint, and alpha remain. Until the caller completes a depth pass,
+shadow-enabled materials render without shadowing. The first comparison is
+hard edged; filtering and slope-aware bias are a later refinement.
+
+The renderer test uses a synthetic plane receiver, an off-camera box caster,
+and a triangular ridge. It checks that moving the box moves its visible shadow,
+removing the caster restores the receiver, and unlit or shadow-disabled draws
+match their no-shadow output. An ambient-only pass stays unchanged by shadowing.
+
 The renderer test also checks that default materials preserve vertex colour,
 coplanar indexed triangles receive stable shading, a tilted face receives
 reduced directional light, rotating a face changes its world-space lighting,
