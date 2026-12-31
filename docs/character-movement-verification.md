@@ -72,3 +72,47 @@ terrain, lighting, shadows, culling and shutdown path; uphill movement itself
 is checked by the focused CPU ECS tests.
 
 No Windows, macOS, hardware-GPU, or separate interactive manual check was run.
+
+## #46 Synthetic template walking demo
+
+The 3D template keeps its 1 km² lit Heightfield and adds a broad walk course
+near the terrain start. The course has a flat approach, a 50-degree uphill
+ridge, a level top and the Heightfield's existing outer edge. In terrain flight,
+F enters walking at the same XZ and sets the Visitor's eye height to 1.7 m; F
+returns to flight at the current position and view. Walking uses horizontal
+WASD at 1.5 m/s, with Ctrl selecting 4 m/s. T still returns to the playground.
+
+The public template's `--smoke --no-font` path asserts landing at eye height,
+walking and running distances, uphill travel at the 45-degree limit, a blocked
+50-degree climb without displacement, downhill and cross-slope travel, clamping
+at the outer Heightfield edge, and return to flight at the same position. The
+same entry point retains the terrain chunk, directional lighting, shadow,
+culling, playground-return and shutdown checks.
+
+TDD evidence: after adding the walking smoke call first, the Release template
+build failed because `verifyWalkingDemo` was not yet defined. The implementation
+then compiled and the smoke passed.
+
+Linux verification used GCC 14.2, CMake 4.5.2, SDL3 from
+`/workspace/.tidsvik-validation/prefix`, X11 display `:99`, and Mesa 25.0.7
+software OpenGL 4.5 Core Profile. From the repository root:
+
+```sh
+/tmp/spelmotor-phase3-tools/bin/cmake -S . -B /tmp/spelmotor-46-build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH=/workspace/.tidsvik-validation/prefix \
+  -DCMAKE_CXX_FLAGS=-I/workspace/.tidsvik-validation/prefix/include
+/tmp/spelmotor-phase3-tools/bin/cmake --build /tmp/spelmotor-46-build -j2
+DISPLAY=:99 LD_LIBRARY_PATH=/workspace/.tidsvik-validation/prefix/lib:/workspace/.tidsvik-validation/prefix/lib/x86_64-linux-gnu \
+  LIBGL_ALWAYS_SOFTWARE=1 /tmp/spelmotor-phase3-tools/bin/ctest \
+  --test-dir /tmp/spelmotor-46-build --output-on-failure
+DISPLAY=:99 LD_LIBRARY_PATH=/workspace/.tidsvik-validation/prefix/lib:/workspace/.tidsvik-validation/prefix/lib/x86_64-linux-gnu \
+  LIBGL_ALWAYS_SOFTWARE=1 /tmp/spelmotor-46-build/motor_minimal_game_3d \
+  --smoke --no-font
+```
+
+The Release build passed, all 8/8 CTests passed, and the actual 3D template
+entry point printed its GL smoke pass line. The run reported the available
+Mesa shader cache was disabled because `/home/agent/.cache` is read-only; Mesa
+continued with software OpenGL. No Windows, macOS, hardware-GPU, or separate
+interactive manual check was run.

@@ -5,6 +5,8 @@
 
 #include <motor/ECS.hpp>
 #include <motor/Engine.hpp>
+#include <motor/CharacterMovement3D.hpp>
+#include <motor/CharacterPhysics3D.hpp>
 #include <motor/RenderDriver.hpp>
 #include <motor/ViewFrustum3D.hpp>
 #include <motor/render3d/Geometry3D.hpp>
@@ -74,10 +76,20 @@ motor::Heightfield makeLandscape(std::size_t side = sampleSide)
         {
             const float x = static_cast<float>(column);
             const float z = static_cast<float>(row);
-            field.elevations[row * side + column] =
+            float elevation =
                 16.0f * std::sin(x * 0.0061f) * std::cos(z * 0.0048f) +
                 7.0f * std::sin((x + z) * 0.0105f) +
                 3.5f * std::cos((x - z) * 0.015f);
+            // A broad synthetic walking course gives the template a known
+            // level start, a 50-degree uphill face, and ample room to run.
+            if (x >= 400.0f && x <= 600.0f &&
+                z >= 400.0f && z <= 600.0f)
+            {
+                elevation = x < 500.0f ? 0.0f
+                           : x < 520.0f ? (x - 500.0f) * 1.2f
+                                        : 24.0f;
+            }
+            field.elevations[row * side + column] = elevation;
         }
     }
     return field;
@@ -250,6 +262,150 @@ void unloadTerrain(motor::Renderer3D& renderer, motor::ECS<>& world,
 
 enum class SceneMode { Playground, Terrain };
 
+struct WalkingVisitor
+{
+    motor::ECS<> world;
+    motor::EntityID entity{};
+    bool initialized = false;
+    bool active = false;
+};
+
+bool enterWalkingMode(WalkingVisitor& visitor,
+                      example3d::SpectatorControls& spectator,
+                      const motor::Heightfield& field)
+{
+    const auto ground = motor::heightfieldGroundHeight(
+        field, spectator.position().x, spectator.position().z);
+    if (!ground)
+        return false;
+    if (!visitor.initialized)
+    {
+        visitor.entity = visitor.world.addEntity();
+        visitor.world.addComponent<motor::CTransform3D>(visitor.entity);
+        visitor.world.addComponent<motor::CCharacterGravity3D>(visitor.entity);
+        visitor.world.addComponent<motor::CCharacterMovement3D>(visitor.entity);
+        visitor.initialized = true;
+    }
+    auto& transform = visitor.world.getComponent<motor::CTransform3D>(visitor.entity);
+    transform.position = spectator.position();
+    auto& gravity = visitor.world.getComponent<motor::CCharacterGravity3D>(visitor.entity);
+    gravity.footOffset = 1.7f;
+    gravity.verticalVelocity = 0.0f;
+    transform.position.y = *ground + gravity.footOffset;
+    gravity.grounded = true;
+    visitor.active = true;
+    spectator.setPosition(transform.position);
+    return true;
+}
+
+void leaveWalkingMode(WalkingVisitor& visitor,
+                      example3d::SpectatorControls& spectator)
+{
+    if (!visitor.active)
+        return;
+    spectator.setPosition(
+        visitor.world.getComponent<motor::CTransform3D>(visitor.entity).position);
+    visitor.active = false;
+}
+
+void updateWalkingMode(WalkingVisitor& visitor,
+                       example3d::SpectatorControls& spectator,
+                       const motor::Heightfield& field, float deltaSeconds)
+{
+    auto& movement = visitor.world.getComponent<motor::CCharacterMovement3D>(visitor.entity);
+    movement.input = spectator.walkingInput();
+    movement.running = spectator.fast();
+    motor::updateHeightfieldCharacterMovement(
+        visitor.world, field, deltaSeconds, spectator.yawRadians());
+    const auto& transform = visitor.world.getComponent<motor::CTransform3D>(visitor.entity);
+    spectator.setPosition(transform.position);
+}
+
+void verifyWalkingDemo(const motor::Heightfield& field)
+{
+    constexpr float pi = 3.14159265358979323846f;
+    example3d::SpectatorControls spectator;
+    spectator.setPosition({480.0f, 90.0f, 530.0f});
+    WalkingVisitor visitor;
+    if (!enterWalkingMode(visitor, spectator, field))
+        throw std::runtime_error("Walking mode did not accept a position over synthetic ground");
+    const auto ground = motor::heightfieldGroundHeight(field, 480.0f, 530.0f);
+    const auto& landed = visitor.world.getComponent<motor::CTransform3D>(visitor.entity);
+    const auto& gravity = visitor.world.getComponent<motor::CCharacterGravity3D>(visitor.entity);
+    if (!ground || std::abs(landed.position.y - (*ground + 1.7f)) > 1.0e-4f ||
+        !gravity.grounded || landed.position.x != 480.0f || landed.position.z != 530.0f)
+        throw std::runtime_error("Flight-to-walk did not land at eye height in place");
+
+    auto& movement = visitor.world.getComponent<motor::CCharacterMovement3D>(visitor.entity);
+    movement.input = {1.0f, 0.0f};
+    movement.running = false;
+    motor::updateHeightfieldCharacterMovement(visitor.world, field, 0.5f, 0.0f);
+    const float walked = visitor.world.getComponent<motor::CTransform3D>(visitor.entity).position.x;
+    visitor.world.getComponent<motor::CTransform3D>(visitor.entity).position.x = 480.0f;
+    movement.running = true;
+    motor::updateHeightfieldCharacterMovement(visitor.world, field, 0.5f, 0.0f);
+    const float ran = visitor.world.getComponent<motor::CTransform3D>(visitor.entity).position.x;
+    if (std::abs(walked - 480.75f) > 1.0e-4f ||
+        std::abs(ran - 482.0f) > 1.0e-4f)
+        throw std::runtime_error("Walking and running did not use their configured speeds");
+
+    visitor.world.getComponent<motor::CTransform3D>(visitor.entity).position =
+        {499.5f, 1.7f, 530.0f};
+    auto& slopeGravity = visitor.world.getComponent<motor::CCharacterGravity3D>(visitor.entity);
+    slopeGravity.grounded = true;
+    movement.input = {0.0f, 1.0f};
+    movement.running = false;
+    motor::updateHeightfieldCharacterMovement(visitor.world, field, 1.0f, pi / 2.0f);
+    const auto blocked = visitor.world.getComponent<motor::CTransform3D>(visitor.entity).position;
+    if (blocked.x != 499.5f || blocked.z != 530.0f || !slopeGravity.grounded)
+        throw std::runtime_error("The 50-degree course face did not block uphill travel");
+
+    visitor.world.getComponent<motor::CTransform3D>(visitor.entity).position =
+        {510.0f, 13.7f, 530.0f};
+    slopeGravity.grounded = true;
+    movement.input = {0.0f, 1.0f};
+    motor::updateHeightfieldCharacterMovement(visitor.world, field, 0.5f, 0.0f);
+    const auto crossSlope = visitor.world.getComponent<motor::CTransform3D>(visitor.entity).position;
+    movement.input = {0.0f, 1.0f};
+    motor::updateHeightfieldCharacterMovement(visitor.world, field, 0.5f, -pi / 2.0f);
+    const auto downhill = visitor.world.getComponent<motor::CTransform3D>(visitor.entity).position;
+    if (crossSlope.z >= 530.0f || downhill.x >= 510.0f || !slopeGravity.grounded)
+        throw std::runtime_error("Cross-slope or downhill travel was blocked on the steep face");
+
+    std::vector<float> thresholdSamples;
+    thresholdSamples.reserve(16);
+    for (int row = 0; row < 4; ++row)
+        for (int column = 0; column < 4; ++column)
+            thresholdSamples.push_back(static_cast<float>(column));
+    const motor::Heightfield threshold{4, 4, thresholdSamples, 1.0f};
+    WalkingVisitor thresholdVisitor;
+    example3d::SpectatorControls thresholdSpectator;
+    thresholdSpectator.setPosition({1.5f, 2.7f, 1.5f});
+    if (!enterWalkingMode(thresholdVisitor, thresholdSpectator, threshold))
+        throw std::runtime_error("The 45-degree threshold fixture did not accept walking mode");
+    auto& thresholdMovement = thresholdVisitor.world.getComponent<motor::CCharacterMovement3D>(thresholdVisitor.entity);
+    thresholdMovement.input = {0.0f, 1.0f};
+    motor::updateHeightfieldCharacterMovement(thresholdVisitor.world, threshold, 0.5f, pi / 2.0f);
+    if (thresholdVisitor.world.getComponent<motor::CTransform3D>(thresholdVisitor.entity).position.x <= 1.5f)
+        throw std::runtime_error("The walk demo blocked uphill travel at the 45-degree threshold");
+
+    visitor.world.getComponent<motor::CTransform3D>(visitor.entity).position =
+        {999.0f, 1.7f, 530.0f};
+    slopeGravity.grounded = true;
+    movement.input = {1.0f, 0.0f};
+    motor::updateHeightfieldCharacterMovement(visitor.world, field, 1.0f, 0.0f);
+    const auto edge = visitor.world.getComponent<motor::CTransform3D>(visitor.entity).position;
+    if (edge.x != 1000.0f || !slopeGravity.grounded)
+        throw std::runtime_error("Walking did not stop at the Heightfield outer edge");
+
+    const auto walkPosition = visitor.world.getComponent<motor::CTransform3D>(visitor.entity).position;
+    leaveWalkingMode(visitor, spectator);
+    const auto flight = spectator.position();
+    if (visitor.active || flight.x != walkPosition.x ||
+        flight.y != walkPosition.y || flight.z != walkPosition.z)
+        throw std::runtime_error("Returning to flight did not preserve visitor position");
+}
+
 std::size_t drawScene(motor::Engine& game, motor::ECS<>& world,
                       example3d::SpectatorControls& spectator,
                       SceneMode mode, bool culling,
@@ -308,7 +464,7 @@ void switchScene(motor::Renderer3D& renderer, motor::ECS<>& terrain,
     if (enterTerrain)
     {
         terrainScene = loadTerrain(renderer, field, terrain);
-        spectator.setPosition({500.0f, 90.0f, 530.0f});
+        spectator.setPosition({480.0f, 90.0f, 530.0f});
         inTerrain = true;
         window.setWindowTitle("motor minimal 3D Game | Terrain");
     }
@@ -322,15 +478,15 @@ void switchScene(motor::Renderer3D& renderer, motor::ECS<>& terrain,
 }
 
 void presentStatus(motor::Engine& game, bool hasHudFont,
-                      const std::string& hudFontName, const std::string& status,
-                   int gameFps, bool inTerrain, int lightDirection,
+                   const std::string& hudFontName, const std::string& status,
+                   int gameFps, bool inTerrain, bool walking, int lightDirection,
                    bool shadowPreview = false)
 {
     if (hasHudFont)
     {
         auto& hud = game.renderer();
         hud.fillRect({12.0f, 12.0f, 640.0f, 190.0f}, {0, 0, 0, 190});
-        hud.drawText({"Click: capture | T: scene | C: cull | L: light | P: depth",
+        hud.drawText({"Click: capture | T: scene | F: walk/flight | C: cull | L: light | P: depth",
                       hudFontName, {20.0f, 18.0f, 610.0f, 22.0f},
                       {255, 255, 255, 255}});
         hud.drawText({"W/S: forward/back    A/D: strafe", hudFontName,
@@ -338,7 +494,8 @@ void presentStatus(motor::Engine& game, bool hasHudFont,
         hud.drawText({"Space/Shift: rise/descend    Mouse: look    Esc: release",
                       hudFontName, {20.0f, 78.0f, 610.0f, 22.0f},
                       {255, 255, 255, 255}});
-        hud.drawText({inTerrain ? "Terrain: 10 m/s | hold Ctrl: 50 m/s | far plane 2,000 m"
+        hud.drawText({inTerrain ? (walking ? "Walking: 1.5 m/s | hold Ctrl: run at 4 m/s"
+                                            : "Terrain flight: 10 m/s | hold Ctrl: 50 m/s")
                                 : "Playground flight: 5 m/s",
                       hudFontName, {20.0f, 108.0f, 610.0f, 22.0f},
                       {255, 255, 255, 255}});
@@ -355,7 +512,8 @@ void presentStatus(motor::Engine& game, bool hasHudFont,
         game.window().setWindowTitle("motor minimal 3D Game | " + status +
                                      " | shadow preview " +
                                      (shadowPreview ? "on" : "off") + " | " +
-                                     std::to_string(gameFps) + " FPS");
+                                     std::to_string(gameFps) + " FPS" +
+                                     (walking ? " | WALKING (F: flight)" : " | FLIGHT (F: walk)"));
         game.endFrame();
     }
 }
@@ -474,6 +632,7 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
 {
     if (renderer.shadowDepthTargetSize() != std::pair<int, int>{4096, 4096})
         throw std::runtime_error("Shadow depth target did not start at 4096 by 4096");
+    verifyWalkingDemo(field);
     bool inTerrain = false;
     TerrainScene scene;
     verifySyntheticShadowRendering(game, renderer, spectator, plane, raisedObject);
@@ -492,7 +651,7 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
         const auto stats = renderer.stats();
         if (stats.drawCalls != terrainDrawables || stats.triangles != terrainTriangles)
             throw std::runtime_error("OpenGL terrain draw totals did not include chunks and raised object");
-        presentStatus(game, hasHudFont, hudFontName, "Terrain smoke | culling off", 0, true, 0);
+        presentStatus(game, hasHudFont, hudFontName, "Terrain smoke | culling off", 0, true, false, 0);
 
         spectator.setPosition({500.0f, 90.0f, 500.0f});
         game.beginFrame({91, 174, 218, 255});
@@ -500,7 +659,7 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
         const auto culled = renderer.stats();
         if (culled.drawCalls <= 1 || culled.drawCalls >= terrainDrawables)
             throw std::runtime_error("Terrain frustum smoke did not filter off-screen chunks");
-        presentStatus(game, hasHudFont, hudFontName, "Terrain smoke | culling on", 0, true, 1);
+        presentStatus(game, hasHudFont, hudFontName, "Terrain smoke | culling on", 0, true, false, 1);
 
         const auto north = example3d::renderPose(
             game, spectator, {500.0f, 90.0f, 530.0f}, false,
@@ -533,12 +692,15 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
         drawScene(game, playground, spectator, SceneMode::Playground, false, raisedObject, 0);
         if (renderer.stats().drawCalls != 11)
             throw std::runtime_error("Playground did not restore its 11 drawables");
-        presentStatus(game, hasHudFont, hudFontName, "Playground smoke", 0, false, 0);
+        presentStatus(game, hasHudFont, hudFontName, "Playground smoke", 0, false, false, 0);
     }
     switchScene(renderer, terrain, scene, inTerrain, spectator, field, true,
                 game.window());
     unloadTerrain(renderer, terrain, scene);
-    std::cout << "GL smoke passed: shared borders, two terrain draw cycles with 100 "
+    std::cout << "GL smoke passed: walking landing and mode changes, 1.5/4 m/s "
+                 "walking/running, 45-degree threshold, blocked 50-degree climb, "
+                 "downhill and cross-slope travel, bounded edge and flight return; "
+                 "shared borders, two terrain draw cycles with 100 "
                  "chunks plus a raised box (2,000,012 triangles), directional light "
                  "pixel comparison, off-camera and moving box-shadow receiver checks, "
                  "4096-square shadow depth preview, two culled views, "
@@ -665,6 +827,7 @@ int main(int argc, char** argv)
 
     example3d::SpectatorControls spectator;
     TerrainScene terrainScene;
+    WalkingVisitor visitor;
     bool inTerrain = false;
     bool culling = false;
     int lightDirection = 0;
@@ -698,8 +861,21 @@ int main(int argc, char** argv)
             if (event->type == motor::InputEvent::Type::Press &&
                 event->code == motor::InputCode::T)
             {
+                leaveWalkingMode(visitor, spectator);
                 switchScene(renderer, terrain, terrainScene, inTerrain, spectator,
                             landscape, !inTerrain, game.window());
+                continue;
+            }
+            if (event->type == motor::InputEvent::Type::Press &&
+                event->code == motor::InputCode::F)
+            {
+                if (inTerrain)
+                {
+                    if (visitor.active)
+                        leaveWalkingMode(visitor, spectator);
+                    else if (!enterWalkingMode(visitor, spectator, landscape))
+                        std::cerr << "Walking mode requires a position inside the terrain.\n";
+                }
                 continue;
             }
             if (event->type == motor::InputEvent::Type::Press &&
@@ -733,8 +909,11 @@ int main(int argc, char** argv)
             game.renderer().onWindowResized(currentSize.w, currentSize.h);
             drawableSize = currentSize;
         }
-        spectator.update(game.deltaSeconds(), inTerrain ? 10.0f : 5.0f,
-                         inTerrain && spectator.fast());
+        if (visitor.active)
+            updateWalkingMode(visitor, spectator, landscape, game.deltaSeconds());
+        else
+            spectator.update(game.deltaSeconds(), inTerrain ? 10.0f : 5.0f,
+                             inTerrain && spectator.fast());
         if (game.deltaSeconds() > 0.0f)
         {
             fpsElapsed += game.deltaSeconds();
@@ -764,7 +943,7 @@ int main(int argc, char** argv)
             : "Playground | draws " + std::to_string(stats.drawCalls) +
                   " | triangles " + std::to_string(stats.triangles);
         presentStatus(game, hasHudFont, hudFontName, statsLine, gameFps, inTerrain,
-                      lightDirection, shadowPreview);
+                      visitor.active, lightDirection, shadowPreview);
     }
     unloadTerrain(renderer, terrain, terrainScene);
     return 0;

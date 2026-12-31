@@ -3,6 +3,7 @@
 #include <motor/Camera3D.hpp>
 #include <motor/Components3D.hpp>
 #include <motor/ECS.hpp>
+#include <motor/Vec2.hpp>
 #include <motor/Window.hpp>
 
 #include <algorithm>
@@ -77,6 +78,18 @@ public:
     float pitchDegrees() const { return pitchDegrees_; }
     bool captured() const { return captured_; }
     bool fast() const { return held(motor::InputCode::LeftCtrl); }
+    float yawRadians() const
+    {
+        constexpr float degreesToRadians = 0.01745329251994329577f;
+        return -yawDegrees_ * degreesToRadians;
+    }
+    motor::Vec2 walkingInput() const
+    {
+        return {static_cast<float>(held(motor::InputCode::D)) -
+                    static_cast<float>(held(motor::InputCode::A)),
+                static_cast<float>(held(motor::InputCode::W)) -
+                    static_cast<float>(held(motor::InputCode::S))};
+    }
 
 private:
     bool release()
