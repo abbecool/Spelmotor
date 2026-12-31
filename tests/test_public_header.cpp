@@ -18,6 +18,15 @@ int main()
     [[maybe_unused]] Renderer renderer = &motor::Engine::renderer3D;
 
     motor::ECS<> world;
+    using CharacterMovementUpdate = void (*)(motor::ECS<>&,
+                                             const motor::Heightfield&,
+                                             float,
+                                             float,
+                                             motor::Vec3);
+    [[maybe_unused]] auto movement = static_cast<CharacterMovementUpdate>(
+        &motor::updateHeightfieldCharacterMovement<>);
+    motor::CCharacterMovement3D characterMovement;
+    characterMovement.input = {1.0f, 0.0f};
     const auto entity = world.addEntity();
     world.addComponent<motor::CTransform3D>(entity, motor::CTransform3D{});
     world.addComponent<motor::CMesh>(entity, motor::CMesh{motor::MeshHandle{7}});
