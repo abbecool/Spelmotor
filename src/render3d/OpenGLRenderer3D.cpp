@@ -108,7 +108,8 @@ void OpenGLRenderer3D::ensureProgram()
             if (uLightingEnabled) {
                 vec3 faceNormal = normalize(cross(dFdx(vWorldPosition),
                                                   dFdy(vWorldPosition)));
-                float diffuse = max(dot(faceNormal, normalize(uLightDirection)), 0.0);
+                vec3 lightDirection = normalize(uLightDirection);
+                float diffuse = max(dot(faceNormal, lightDirection), 0.0);
                 float visibility = 1.0;
                 if (uShadowsEnabled) {
                     vec3 shadow = vShadowPosition.xyz / vShadowPosition.w;
@@ -117,8 +118,21 @@ void OpenGLRenderer3D::ensureProgram()
                                            shadow.y >= 0.0 && shadow.y <= 1.0 &&
                                            shadow.z >= 0.0 && shadow.z <= 1.0;
                     if (insideShadowMap) {
-                        float storedDepth = texture(uShadowDepthTexture, shadow.xy).r;
-                        visibility = shadow.z > storedDepth ? 0.0 : 1.0;
+                        float slopeBias = max(0.0005,
+                                              0.0015 * (1.0 - diffuse));
+                        vec2 texelSize = 1.0 / vec2(textureSize(
+                            uShadowDepthTexture, 0));
+                        visibility = 0.0;
+                        for (int y = -1; y <= 1; ++y) {
+                            for (int x = -1; x <= 1; ++x) {
+                                float storedDepth = texture(
+                                    uShadowDepthTexture,
+                                    shadow.xy + vec2(x, y) * texelSize).r;
+                                visibility += shadow.z - slopeBias <= storedDepth
+                                    ? 1.0 : 0.0;
+                            }
+                        }
+                        visibility /= 9.0;
                     }
                 }
                 color *= uAmbient + uDirectional * diffuse * visibility;

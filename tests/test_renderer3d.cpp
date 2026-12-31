@@ -199,19 +199,34 @@ motor::Geometry3D makeRidgeGeometry()
     return ridge;
 }
 
+motor::Geometry3D makeSlopedReceiverGeometry()
+{
+    constexpr motor::Color receiverColor{210, 210, 210, 255};
+    motor::Geometry3D slope;
+    slope.vertices = {
+        {{-6.0f, 2.1f, -6.0f}, receiverColor},
+        {{6.0f, -2.1f, -6.0f}, receiverColor},
+        {{6.0f, -2.1f, 6.0f}, receiverColor},
+        {{-6.0f, 2.1f, 6.0f}, receiverColor}};
+    slope.indices = {0, 3, 2, 0, 2, 1};
+    return slope;
+}
+
 Image renderShadowReceiver(motor::Engine& engine, motor::Renderer3D& renderer,
                            motor::MeshHandle receiver, motor::MeshHandle caster,
                            const motor::Mat4& casterModel,
                            bool includeCasterInShadowMap,
-                           const motor::Material3D& material)
+                           const motor::Material3D& material,
+                           motor::Vec3 lightPosition = {10.0f, 3.0f, 0.0f},
+                           motor::Mat4 receiverModel =
+                               motor::Mat4::scale({12.0f, 1.0f, 12.0f}))
 {
     motor::Camera3D light;
-    light.setPosition({10.0f, 3.0f, 0.0f});
+    light.setPosition(lightPosition);
     light.lookAt({0.0f, 0.0f, 0.0f});
     const auto lightViewProjection =
         directionalProjection(12.0f, 0.1f, 40.0f) * light.viewMatrix();
     renderer.beginShadowDepthPass(lightViewProjection);
-    const auto receiverModel = motor::Mat4::scale({12.0f, 1.0f, 12.0f});
     renderer.drawShadowDepth(receiver, receiverModel);
     if (includeCasterInShadowMap)
         renderer.drawShadowDepth(caster, casterModel);
@@ -230,6 +245,40 @@ Image renderShadowReceiver(motor::Engine& engine, motor::Renderer3D& renderer,
     auto image = readPixels(width, height, GL_BACK);
     engine.endFrame();
     return image;
+}
+
+std::size_t countPartialShadowPixels(const Image& lit, const Image& shadowed)
+{
+    std::size_t partial = 0;
+    for (std::size_t offset = 0; offset < lit.pixels.size(); offset += 4)
+    {
+        const float litValue = (lit.pixels[offset] + lit.pixels[offset + 1] +
+                                lit.pixels[offset + 2]) / 3.0f;
+        const float shadowValue = (shadowed.pixels[offset] +
+                                   shadowed.pixels[offset + 1] +
+                                   shadowed.pixels[offset + 2]) / 3.0f;
+        if (litValue > 25.0f && shadowValue < litValue - 8.0f &&
+            shadowValue > litValue * 0.58f &&
+            shadowValue < litValue * 0.94f)
+            ++partial;
+    }
+    return partial;
+}
+
+std::size_t countDeepShadowPixels(const Image& lit, const Image& shadowed)
+{
+    std::size_t deep = 0;
+    for (std::size_t offset = 0; offset < lit.pixels.size(); offset += 4)
+    {
+        const float litValue = (lit.pixels[offset] + lit.pixels[offset + 1] +
+                                lit.pixels[offset + 2]) / 3.0f;
+        const float shadowValue = (shadowed.pixels[offset] +
+                                   shadowed.pixels[offset + 1] +
+                                   shadowed.pixels[offset + 2]) / 3.0f;
+        if (litValue > 25.0f && shadowValue < litValue * 0.72f)
+            ++deep;
+    }
+    return deep;
 }
 
 void testMaterialShadows(motor::Engine& engine, motor::Renderer3D& renderer)
@@ -279,6 +328,8 @@ void testMaterialShadows(motor::Engine& engine, motor::Renderer3D& renderer)
                                        0, 0, withoutShadows.width,
                                        withoutShadows.height) > 80,
                   "an off-camera box did not cast onto the visible receiver");
+    test::require(countPartialShadowPixels(withoutShadows, withOffCameraBox) > 8,
+                  "shadow filtering did not soften the edge without flattening the shadow");
 
     const auto movedBox = renderShadowReceiver(
         engine, renderer, receiver, box, boxModel(7.5f), true,
@@ -291,6 +342,12 @@ void testMaterialShadows(motor::Engine& engine, motor::Renderer3D& renderer)
     const auto noCaster = renderShadowReceiver(
         engine, renderer, receiver, box, boxModel(6.0f), false,
         receivingMaterial);
+    const auto selfShadowPixels = countDifferentPixels(
+        withoutShadows, noCaster, 0, 0, noCaster.width, noCaster.height);
+    if (selfShadowPixels != 0)
+        throw std::runtime_error(
+            "flat receiver self-shadowed at the shallow light angle (" +
+            std::to_string(selfShadowPixels) + " pixels)");
     test::require(countDifferentPixels(noCaster, withOffCameraBox,
                                        0, 0, noCaster.width,
                                        noCaster.height) > 80,
@@ -335,6 +392,65 @@ void testMaterialShadows(motor::Engine& engine, motor::Renderer3D& renderer)
     test::require(ambientWithCaster.pixels == ambientWithoutCaster.pixels,
                   "shadowing changed ambient output instead of only the direct term");
 
+    const auto slope = renderer.createMesh(makeSlopedReceiverGeometry());
+    struct ReceiverAngle
+    {
+        const char* name;
+        motor::MeshHandle mesh;
+        motor::Mat4 model;
+        motor::Vec3 lightPosition;
+        float casterX;
+        bool slope;
+    };
+    const ReceiverAngle cases[] = {
+        {"flat low", receiver,
+         motor::Mat4::scale({12.0f, 1.0f, 12.0f}), {10.0f, 3.0f, 0.0f},
+         6.0f, false},
+        {"flat high", receiver,
+         motor::Mat4::scale({12.0f, 1.0f, 12.0f}), {3.0f, 10.0f, 0.0f},
+         3.5f, false},
+        {"slope low", slope, motor::Mat4::identity(), {10.0f, 3.0f, 0.0f},
+         6.0f, true},
+        {"slope high", slope, motor::Mat4::identity(), {3.0f, 10.0f, 0.0f},
+         3.5f, true}};
+    for (const auto& scenario : cases)
+    {
+        auto angleLit = lit;
+        angleLit.lightDirection = scenario.lightPosition.norm();
+        auto angleShadowed = angleLit;
+        angleShadowed.shadowsEnabled = true;
+        const float groundY = scenario.slope ? -0.35f * scenario.casterX : 0.0f;
+        const auto scenarioCaster = motor::Mat4::translation(
+            {scenario.casterX, groundY + 1.25f, 0.0f}) *
+            motor::Mat4::scale({1.0f, 2.5f, 1.0f});
+        const auto unshadowedView = renderShadowReceiver(
+            engine, renderer, scenario.mesh, box, scenarioCaster, true,
+            angleLit, scenario.lightPosition, scenario.model);
+        const auto selfShadowView = renderShadowReceiver(
+            engine, renderer, scenario.mesh, box, scenarioCaster, false,
+            angleShadowed, scenario.lightPosition, scenario.model);
+        const auto acnePixels = countDifferentPixels(
+            unshadowedView, selfShadowView, 0, 0,
+            unshadowedView.width, unshadowedView.height);
+        if (acnePixels != 0)
+            throw std::runtime_error(std::string(scenario.name) +
+                " receiver self-shadowed in a fixed close view (" +
+                std::to_string(acnePixels) + " pixels)");
+        const auto shadowedView = renderShadowReceiver(
+            engine, renderer, scenario.mesh, box, scenarioCaster, true,
+            angleShadowed, scenario.lightPosition, scenario.model);
+        const auto shadowPixels = countDifferentPixels(
+            unshadowedView, shadowedView, 0, 0,
+            unshadowedView.width, unshadowedView.height);
+        if (shadowPixels < 80)
+            throw std::runtime_error(std::string(scenario.name) +
+                " fixed view lost its cast shadow");
+        test::require(countPartialShadowPixels(unshadowedView, shadowedView) > 4,
+                      "shadow filtering lost the soft boundary on a fixed receiver view");
+        test::require(countDeepShadowPixels(unshadowedView, shadowedView) > 20,
+                      "shadow filtering blurred the whole fixed-view shadow");
+    }
+
     GLuint sentinelTexture = 0;
     glGenTextures(1, &sentinelTexture);
     glActiveTexture(GL_TEXTURE0);
@@ -354,6 +470,7 @@ void testMaterialShadows(motor::Engine& engine, motor::Renderer3D& renderer)
                       restoredTexture == static_cast<GLint>(sentinelTexture),
                   "shadow sampling did not restore the caller texture state");
 
+    renderer.releaseMesh(slope);
     renderer.releaseMesh(ridge);
 }
 
