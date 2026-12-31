@@ -792,6 +792,90 @@ void testHeightfieldCharacterMovement()
     require(corner.x == 7.0f && corner.z == 7.0f &&
                 diagonalWorld.getComponent<motor::CCharacterGravity3D>(diagonal).grounded,
             "movement must stop at the outer Heightfield corner and retain contact");
+
+    // Uphill motion uses the terrain grade in the requested direction. The
+    // default 45 degree limit is inclusive; downhill and cross-slope travel
+    // remain available on a face that is too steep to climb.
+    constexpr float pi = 3.14159265358979323846f;
+    const auto moveOnSlope = [&](float angle, motor::Vec2 input, float yaw,
+                                 motor::Vec3 start, float seconds = 0.4f,
+                                 float limit = 0.7853981633974483f) {
+        const float risePerSample = std::tan(angle);
+        std::vector<float> elevations;
+        for (int row = 0; row < 4; ++row)
+            for (int column = 0; column < 4; ++column)
+                elevations.push_back(risePerSample * static_cast<float>(column));
+        const motor::Heightfield field{4, 4, elevations, 1.0f};
+        motor::ECS<> world;
+        const auto entity = makeCharacter(world, start);
+        auto& movement = addMovement(world, entity);
+        movement.input = input;
+        movement.walkingSpeed = 1.0f;
+        movement.maxUphillAngleRadians = limit;
+        motor::updateHeightfieldCharacterMovement(world, field, seconds, yaw);
+        return world.getComponent<motor::CTransform3D>(entity).position;
+    };
+    constexpr float uphillYaw = pi / 2.0f;
+    const auto belowLimit = moveOnSlope(44.0f * pi / 180.0f, {0.0f, 1.0f}, uphillYaw,
+                                        {0.5f, 2.0f, 1.0f});
+    const auto atLimit = moveOnSlope(pi / 4.0f, {0.0f, 1.0f}, uphillYaw,
+                                     {0.5f, 2.0f, 1.0f});
+    const auto aboveLimit = moveOnSlope(46.0f * pi / 180.0f, {0.0f, 1.0f}, uphillYaw,
+                                        {0.5f, 2.0f, 1.0f});
+    require(belowLimit.x > 0.5f && atLimit.x > 0.5f && aboveLimit.x == 0.5f,
+            "uphill movement must accept below and at the configured limit and block above it");
+    const auto customBelow = moveOnSlope(25.0f * pi / 180.0f, {0.0f, 1.0f}, uphillYaw,
+                                         {0.5f, 2.0f, 1.0f}, 0.4f, 30.0f * pi / 180.0f);
+    const auto customAbove = moveOnSlope(35.0f * pi / 180.0f, {0.0f, 1.0f}, uphillYaw,
+                                         {0.5f, 2.0f, 1.0f}, 0.4f, 30.0f * pi / 180.0f);
+    require(customBelow.x > 0.5f && customAbove.x == 0.5f,
+            "the configured uphill angle must control the climb threshold");
+    const auto downhill = moveOnSlope(60.0f * pi / 180.0f, {0.0f, 1.0f}, -uphillYaw,
+                                      {1.0f, 2.0f, 1.0f});
+    const auto crossSlope = moveOnSlope(60.0f * pi / 180.0f, {0.0f, 1.0f}, 0.0f,
+                                        {1.0f, 2.0f, 1.0f});
+    require(downhill.x < 1.0f && crossSlope.z < 1.0f,
+            "a steep face must still allow downhill and cross-slope travel");
+
+    // A diagonal climb crosses the rendered mesh's cell and triangle
+    // boundaries. Its directional grade has the same 45 degree limit.
+    const auto moveOnDiagonalSlope = [&](float angle) {
+        const float perXrise = std::tan(angle) * 2.0f / std::sqrt(5.0f);
+        const float perZrise = std::tan(angle) / std::sqrt(5.0f);
+        std::vector<float> elevations;
+        for (int row = 0; row < 4; ++row)
+            for (int column = 0; column < 4; ++column)
+                elevations.push_back(perXrise * static_cast<float>(column) +
+                                     perZrise * static_cast<float>(row));
+        const motor::Heightfield field{4, 4, elevations, 1.0f};
+        motor::ECS<> world;
+        const auto entity = makeCharacter(world, {0.25f, 2.0f, 0.25f});
+        auto& movement = addMovement(world, entity);
+        movement.input = {3.0f, 1.0f};
+        movement.walkingSpeed = 1.0f;
+        motor::updateHeightfieldCharacterMovement(world, field, 2.3f, pi / 4.0f);
+        return world.getComponent<motor::CTransform3D>(entity).position;
+    };
+    const auto diagonalAtLimit = moveOnDiagonalSlope(pi / 4.0f);
+    const auto diagonalAboveLimit = moveOnDiagonalSlope(50.0f * pi / 180.0f);
+    require(diagonalAtLimit.x > 0.25f && diagonalAtLimit.z > 0.25f &&
+                diagonalAboveLimit.x == 0.25f && diagonalAboveLimit.z == 0.25f,
+            "diagonal uphill movement across terrain triangles must respect the slope limit");
+
+    motor::ECS<> invalidLimitWorld;
+    const auto invalidLimitWalker = makeCharacter(invalidLimitWorld, {0.5f, 2.0f, 0.5f});
+    addMovement(invalidLimitWorld, invalidLimitWalker).maxUphillAngleRadians = -0.1f;
+    bool rejectedInvalidLimit = false;
+    try
+    {
+        motor::updateHeightfieldCharacterMovement(invalidLimitWorld, flat, 0.1f, 0.0f);
+    }
+    catch (const std::invalid_argument&)
+    {
+        rejectedInvalidLimit = true;
+    }
+    require(rejectedInvalidLimit,
+            "uphill angle must reject values outside the supported [0, pi/2] range");
 }
 void testPrimitiveGeometry()
 {
