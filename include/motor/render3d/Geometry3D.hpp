@@ -131,6 +131,29 @@ struct TerrainChunk
 
 namespace detail
 {
+inline double placedHeightfieldSample(float origin, float spacing,
+                                      std::size_t index)
+{
+    return static_cast<double>(origin + static_cast<float>(index) * spacing);
+}
+
+inline std::size_t placedHeightfieldCellIndex(float origin, float spacing,
+                                              std::size_t count,
+                                              double coordinate)
+{
+    std::size_t low = 0;
+    std::size_t high = count;
+    while (low < high)
+    {
+        const std::size_t middle = low + (high - low) / 2;
+        if (placedHeightfieldSample(origin, spacing, middle) <= coordinate)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return low == count ? count - 2 : low - 1;
+}
+
 struct HeightfieldChunkDimensions
 {
     std::size_t cellsX;
@@ -366,27 +389,20 @@ inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
 
     const auto sampleWorldCoordinate = [spacing = heightfield.spacing](
                                           float origin, std::size_t index) {
-        return static_cast<double>(origin + static_cast<float>(index) * spacing);
+        return detail::placedHeightfieldSample(origin, spacing, index);
     };
-    const float maxWorldX = sampleWorldCoordinate(placement.x, heightfield.columns - 1);
-    const float maxWorldZ = sampleWorldCoordinate(placement.z, heightfield.rows - 1);
+    const float maxWorldX = static_cast<float>(
+        sampleWorldCoordinate(placement.x, heightfield.columns - 1));
+    const float maxWorldZ = static_cast<float>(
+        sampleWorldCoordinate(placement.z, heightfield.rows - 1));
     if (worldX < placement.x || worldZ < placement.z ||
         worldX > maxWorldX || worldZ > maxWorldZ)
     {
         return std::nullopt;
     }
     const auto cellAt = [&](float origin, std::size_t count, double query) {
-        std::size_t low = 0;
-        std::size_t high = count;
-        while (low < high)
-        {
-            const std::size_t middle = low + (high - low) / 2;
-            if (sampleWorldCoordinate(origin, middle) <= query)
-                low = middle + 1;
-            else
-                high = middle;
-        }
-        const std::size_t index = low == count ? count - 2 : low - 1;
+        const std::size_t index = detail::placedHeightfieldCellIndex(
+            origin, heightfield.spacing, count, query);
         const double first = sampleWorldCoordinate(origin, index);
         const double second = sampleWorldCoordinate(origin, index + 1);
         const double width = second - first;

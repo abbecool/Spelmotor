@@ -642,12 +642,16 @@ void testHeightfieldChunks()
     const motor::Heightfield largePlacementEdge{2, 2,
         {0.0f, 1.0f, 0.0f, 1.0f}, 0.1f};
     const motor::Vec3 largePlacement{500000.0f, 0.0f, 500000.0f};
+    const auto largeStartHeight = motor::heightfieldGroundHeight(
+        largePlacementEdge, largePlacement.x, largePlacement.z + 0.05f,
+        largePlacement);
     const float largeEndpoint = largePlacement.x + 1.0f * largePlacementEdge.spacing;
     const auto largeEndpointHeight = motor::heightfieldGroundHeight(
         largePlacementEdge, largeEndpoint, largePlacement.z + 0.05f,
         largePlacement);
-    require(largeEndpointHeight && std::abs(*largeEndpointHeight - 1.0f) < 1.0e-6f,
-            "large placed fractional endpoint must interpolate the rendered edge exactly");
+    require(largeStartHeight && *largeStartHeight == 0.0f &&
+                largeEndpointHeight && std::abs(*largeEndpointHeight - 1.0f) < 1.0e-6f,
+            "both large placed fractional endpoints must interpolate the rendered edges exactly");
     require(!motor::heightfieldGroundHeight(
                 largePlacementEdge,
                 std::nextafter(largeEndpoint, std::numeric_limits<float>::infinity()),

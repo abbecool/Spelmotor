@@ -130,24 +130,10 @@ void updateHeightfieldCharacterMovement(ECS<Offset>& world,
                 const double z = std::clamp(
                     static_cast<double>(startZ) + travelZ * amount,
                     static_cast<double>(minZ), static_cast<double>(maxZ));
-                const auto findCell = [&](float origin, std::size_t count,
-                                          double coordinate) {
-                    std::size_t low = 0;
-                    std::size_t high = count;
-                    while (low < high)
-                    {
-                        const std::size_t middle = low + (high - low) / 2;
-                        const double sample = static_cast<double>(origin +
-                            static_cast<float>(middle) * heightfield.spacing);
-                        if (sample <= coordinate)
-                            low = middle + 1;
-                        else
-                            high = middle;
-                    }
-                    return low == count ? count - 2 : low - 1;
-                };
-                const auto column = findCell(placement.x, heightfield.columns, x);
-                const auto row = findCell(placement.z, heightfield.rows, z);
+                const auto column = detail::placedHeightfieldCellIndex(
+                    placement.x, heightfield.spacing, heightfield.columns, x);
+                const auto row = detail::placedHeightfieldCellIndex(
+                    placement.z, heightfield.spacing, heightfield.rows, z);
                 return std::pair{column, row};
             };
             const auto cellBoundaries = boundaries;
