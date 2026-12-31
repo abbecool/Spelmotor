@@ -8,7 +8,11 @@ elevation visible. Press L in terrain to cycle the light direction through
 north, west, south and east; compare the same ridge or slope after each press
 to see its faces brighten and darken. Press P to toggle a 160 by 160 pixel
 debug view of the 4096 by 4096 directional depth target, rendered from a
-synthetic plane and raised box. Left click captures the
+synthetic plane and raised box. The map covers a 300 m square centered on the
+spectator in light space. Its center advances in whole shadow texels for
+stable movement, follows spectator altitude, and fades shadowing through the
+outer 8 percent of the map so directional light continues beyond coverage.
+Left click captures the
 mouse. Move the mouse to look, use W/S to fly forward and backward with the
 view pitch, A/D to strafe, Space to rise and Shift to descend. Terrain flight
 uses 10 m/s; hold Ctrl for 50 m/s. Press C in terrain to toggle View frustum
@@ -68,7 +72,8 @@ For the lighting, depth-target preview and chunk-boundary demonstration, launch
 `motor_minimal_game_3d --no-font` from this directory, press T and then L to
 compare the four directions; press P to show or hide the bounded depth preview.
 The preview displays the depth of the synthetic receiver plane and raised
-caster. The template's synthetic Heightfield uses shared
+caster and follows the spectator's position and altitude. The template's
+synthetic Heightfield uses shared
 edge samples across all indexed chunks; startup checks matching world-space
 edge positions and elevations. Its `--smoke --no-font` path additionally
 checks that the four-direction lighting changes framebuffer pixels, that a
@@ -82,6 +87,8 @@ Linux run details and verification evidence are in
 [`docs/terrain-lighting-verification.md`](../../docs/terrain-lighting-verification.md).
 Shadow behavior and exact checks are recorded in
 [`docs/shadow-casting-verification.md`](../../docs/shadow-casting-verification.md).
+Viewer-centered coverage and its boundary fade are recorded in
+[`docs/shadow-coverage-verification.md`](../../docs/shadow-coverage-verification.md).
 
 ## Repeatable terrain benchmark
 

@@ -2,6 +2,7 @@
 #include <motor/Camera3D.hpp>
 #include <motor/Components3D.hpp>
 #include <motor/render3d/Geometry3D.hpp>
+#include <motor/render3d/ShadowCoverage3D.hpp>
 #include "test_require.hpp"
 #include "test_framebuffer.hpp"
 
@@ -281,6 +282,56 @@ std::size_t countDeepShadowPixels(const Image& lit, const Image& shadowed)
     return deep;
 }
 
+std::uint64_t totalShadowDimming(const Image& lit, const Image& shadowed)
+{
+    std::uint64_t dimming = 0;
+    for (std::size_t offset = 0; offset < lit.pixels.size(); offset += 4)
+        for (std::size_t channel = 0; channel < 3; ++channel)
+            if (lit.pixels[offset + channel] > shadowed.pixels[offset + channel])
+                dimming += lit.pixels[offset + channel] -
+                           shadowed.pixels[offset + channel];
+    return dimming;
+}
+
+Image renderCoverageShadow(motor::Engine& engine, motor::Renderer3D& renderer,
+                           motor::MeshHandle plane, motor::MeshHandle box,
+                           float viewerZ, bool shadowsEnabled)
+{
+    const motor::DirectionalShadowCoverage3D coverage;
+    const motor::Vec3 viewerPosition{0.0f, 70.0f, viewerZ};
+    constexpr motor::Vec3 lightDirection{0.4f, 0.9f, 0.0f};
+    const auto lightMatrix = coverage.lightViewProjection(
+        viewerPosition, lightDirection);
+    const auto receiver = motor::Mat4::scale({150.0f, 1.0f, 150.0f});
+    const auto caster = motor::Mat4::translation({0.0f, 10.0f, 0.0f}) *
+                        motor::Mat4::scale({10.0f, 20.0f, 10.0f});
+    renderer.beginShadowDepthPass(lightMatrix);
+    renderer.drawShadowDepth(plane, receiver);
+    renderer.drawShadowDepth(box, caster);
+    renderer.endShadowDepthPass();
+
+    motor::Camera3D camera;
+    camera.setPosition({0.0f, 70.0f, 80.0f});
+    camera.setPerspective(60.0f, 0.1f, 800.0f);
+    camera.lookAt({0.0f, 0.0f, 0.0f});
+    renderer.setCamera(camera);
+    motor::Material3D material;
+    material.lightingEnabled = true;
+    material.shadowsEnabled = shadowsEnabled;
+    material.ambient = 0.2f;
+    material.directional = 0.8f;
+    material.lightDirection = lightDirection;
+    engine.beginFrame({17, 29, 43, 255});
+    renderer.beginPass();
+    renderer.draw(plane, receiver, material);
+    renderer.draw(box, caster, material);
+    renderer.endPass();
+    const auto [width, height] = drawableSize();
+    const auto image = readPixels(width, height, GL_BACK);
+    engine.endFrame();
+    return image;
+}
+
 void testMaterialShadows(motor::Engine& engine, motor::Renderer3D& renderer)
 {
     const auto receiver = renderer.createPlane();
@@ -472,6 +523,36 @@ void testMaterialShadows(motor::Engine& engine, motor::Renderer3D& renderer)
 
     renderer.releaseMesh(slope);
     renderer.releaseMesh(ridge);
+}
+
+void testShadowCoverageFade(motor::Engine& engine,
+                            motor::Renderer3D& renderer)
+{
+    const motor::DirectionalShadowCoverage3D coverage;
+    test::require(coverage.mapResolution() == 4096 &&
+                      std::abs(coverage.worldExtent() - 300.0f) < 0.001f,
+                  "viewer shadow coverage must use one 4096 map over 300 metres");
+    const auto plane = renderer.createPlane();
+    const auto box = renderer.createBox();
+    const auto shadowEffect = [&](float viewerX) {
+        const auto baseline = renderCoverageShadow(
+            engine, renderer, plane, box, viewerX, false);
+        const auto shadowed = renderCoverageShadow(
+            engine, renderer, plane, box, viewerX, true);
+        return totalShadowDimming(baseline, shadowed);
+    };
+    const auto inner = shadowEffect(0.0f);
+    const auto nearEdge = shadowEffect(140.0f);
+    const auto atEdge = shadowEffect(150.0f);
+    const auto outside = shadowEffect(160.0f);
+    if (inner <= 2000)
+        throw std::runtime_error(
+            "viewer-centered coverage lost an interior box shadow");
+    if (!(nearEdge > 0 && nearEdge < inner * 0.7))
+        throw std::runtime_error(
+            "shadow did not fade smoothly while crossing the coverage edge");
+    test::require(atEdge < nearEdge && outside == 0,
+                  "shadow coverage did not fade fully beyond the map boundary");
 }
 
 void testShadowDepthPreview(motor::Engine& engine, motor::Renderer3D& renderer)
@@ -1176,6 +1257,7 @@ int main()
     glViewport(0, 0, drawableWidth, drawableHeight);
     testShadowDepthPreview(engine, pass);
     testMaterialShadows(engine, pass);
+    testShadowCoverageFade(engine, pass);
     const auto withoutPass = drawFrame(engine, false);
     const auto withPass = drawFrame(engine, true);
     test::require(withoutPass.pixels == withPass.pixels,

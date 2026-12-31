@@ -9,6 +9,7 @@
 #include <motor/math/Quaternion.hpp>
 #include <motor/math/Mat4.hpp>
 #include <motor/render3d/Geometry3D.hpp>
+#include <motor/render3d/ShadowCoverage3D.hpp>
 #include <motor/render3d/WorldSubmission3D.hpp>
 #include <motor/ViewFrustum3D.hpp>
 #include "../examples/minimal_3d/Spectator.hpp"
@@ -294,6 +295,41 @@ void testCamera3DProjection()
                 std::fabs(forwardPoint.y) < 0.0001f &&
                 std::fabs(forwardPoint.z + 2.0f) < 0.0001f,
             "camera view must rotate by the inverse explicit orientation");
+}
+
+void testDirectionalShadowCoverage()
+{
+    const motor::DirectionalShadowCoverage3D coverage;
+    require(coverage.mapResolution() == 4096,
+            "directional shadow coverage must match the 4096-square depth target");
+    require(std::abs(coverage.worldExtent() - 300.0f) < 0.001f,
+            "directional shadow coverage must span 300 metres");
+
+    constexpr motor::Vec3 lightDirection{0.0f, 1.0f, 0.0f};
+    const auto origin = coverage.lightViewProjection({0.0f, 0.0f, 0.0f},
+                                                      lightDirection);
+    const float texel = coverage.texelWorldSize();
+    const auto withinTexel = coverage.lightViewProjection(
+        {texel * 0.49f, 0.0f, 0.0f}, lightDirection);
+    require(origin.elements == withinTexel.elements,
+            "shadow projection must remain stable below one map texel");
+
+    const auto acrossTexel = coverage.lightViewProjection(
+        {texel * 0.51f, 0.0f, 0.0f}, lightDirection);
+    require(origin.elements != acrossTexel.elements,
+            "shadow projection must move when the viewer crosses a map texel");
+    require(std::abs(std::abs(origin(0, 3) - acrossTexel(0, 3)) -
+                     2.0f / static_cast<float>(coverage.mapResolution())) < 0.00001f,
+            "shadow projection translation must advance by one texel at a time");
+
+    const auto higher = coverage.lightViewProjection(
+        {0.0f, 10.0f, 0.0f}, lightDirection);
+    require(origin(2, 3) != higher(2, 3),
+            "changing viewer altitude must move shadow depth coverage");
+    require(coverage.lightViewProjection({0.0f, 0.0f, 0.0f},
+                                         {0.0f, 1.0f, 0.0f}).elements ==
+                origin.elements,
+            "the same viewer and light direction must yield a stable shadow matrix");
 }
 
 void testViewFrustum3D()
@@ -852,6 +888,7 @@ int main()
         testMat4();
         testTransform3D();
         testCamera3DProjection();
+        testDirectionalShadowCoverage();
         testViewFrustum3D();
         testPrimitiveGeometry();
         testHeightfieldGeometry();

@@ -8,6 +8,7 @@
 #include <motor/RenderDriver.hpp>
 #include <motor/ViewFrustum3D.hpp>
 #include <motor/render3d/Geometry3D.hpp>
+#include <motor/render3d/ShadowCoverage3D.hpp>
 #include <motor/render3d/WorldSubmission3D.hpp>
 
 #include <algorithm>
@@ -39,32 +40,16 @@ motor::Vec3 terrainLightDirection(int direction)
     return directions[direction % 4];
 }
 
-motor::Mat4 directionalLightProjection(float halfWidth, float halfHeight,
-                                       float nearPlane, float farPlane)
-{
-    motor::Mat4 projection;
-    projection.elements.fill(0.0f);
-    projection(0, 0) = 1.0f / halfWidth;
-    projection(1, 1) = 1.0f / halfHeight;
-    projection(2, 2) = -2.0f / (farPlane - nearPlane);
-    projection(2, 3) = -(farPlane + nearPlane) / (farPlane - nearPlane);
-    projection(3, 3) = 1.0f;
-    return projection;
-}
-
 void renderSyntheticShadowDepth(motor::Renderer3D& renderer,
                                 motor::MeshHandle plane,
                                 motor::MeshHandle box,
-                                int lightDirection)
+                                int lightDirection,
+                                const motor::Vec3& viewerPosition)
 {
     const auto direction = terrainLightDirection(lightDirection);
-    motor::Camera3D lightCamera;
-    lightCamera.setPosition({direction.x * 12.0f, 12.0f,
-                             direction.z * 12.0f});
-    lightCamera.lookAt({0.0f, 0.0f, 0.0f});
-    const auto lightViewProjection =
-        directionalLightProjection(8.0f, 8.0f, 0.1f, 40.0f) *
-        lightCamera.viewMatrix();
+    const motor::DirectionalShadowCoverage3D coverage;
+    const auto lightViewProjection = coverage.lightViewProjection(
+        viewerPosition, direction);
 
     renderer.beginShadowDepthPass(lightViewProjection);
     renderer.drawShadowDepth(plane,
@@ -380,7 +365,8 @@ void drawShadowPreview(motor::Engine& game, motor::Renderer3D& renderer,
                        motor::MeshHandle plane, motor::MeshHandle box,
                        int lightDirection)
 {
-    renderSyntheticShadowDepth(renderer, plane, box, lightDirection);
+    renderSyntheticShadowDepth(renderer, plane, box, lightDirection,
+                               spectator.position());
     const auto size = game.window().pixelSize();
     if (size.w <= 0 || size.h <= 0)
         return;
@@ -404,6 +390,29 @@ std::size_t changedRgbPixels(const std::vector<unsigned char>& first,
     return changed;
 }
 
+void verifyShadowCoverageFlight()
+{
+    const motor::DirectionalShadowCoverage3D coverage;
+    constexpr motor::Vec3 lightDirection{0.4f, 0.9f, 0.0f};
+    const auto interior = coverage.lightViewProjection(
+        {0.0f, 70.0f, 80.0f}, lightDirection);
+    const auto boundary = coverage.lightViewProjection(
+        {0.0f, 70.0f, 140.0f}, lightDirection);
+    const auto outside = coverage.lightViewProjection(
+        {0.0f, 70.0f, 160.0f}, lightDirection);
+    const auto higher = coverage.lightViewProjection(
+        {0.0f, 350.0f, 120.0f}, lightDirection);
+    const auto differs = [](const motor::Mat4& left, const motor::Mat4& right) {
+        return left.elements != right.elements;
+    };
+    if (!differs(interior, boundary) || !differs(boundary, outside))
+        throw std::runtime_error(
+            "Shadow coverage did not follow the spectator across the 300 m boundary");
+    if (!differs(higher, interior))
+        throw std::runtime_error(
+            "Changing spectator altitude did not update shadow coverage");
+}
+
 void verifySyntheticShadowRendering(motor::Engine& game,
                                     motor::Renderer3D& renderer,
                                     example3d::SpectatorControls& spectator,
@@ -411,16 +420,13 @@ void verifySyntheticShadowRendering(motor::Engine& game,
                                     motor::MeshHandle box)
 {
     constexpr float receiverExtent = 12.0f;
-    motor::Camera3D light;
-    light.setPosition({10.0f, 3.0f, 0.0f});
-    light.lookAt({0.0f, 0.0f, 0.0f});
-    const auto lightViewProjection =
-        directionalLightProjection(12.0f, 12.0f, 0.1f, 40.0f) *
-        light.viewMatrix();
     motor::Camera3D camera;
     camera.setPosition({0.0f, 5.0f, 10.0f});
     camera.setPerspective(24.0f, 0.1f, 100.0f);
     camera.lookAt({0.0f, 0.0f, 0.0f});
+    const motor::DirectionalShadowCoverage3D coverage;
+    const auto lightViewProjection = coverage.lightViewProjection(
+        camera.position(), {10.0f, 3.0f, 0.0f});
     const auto receiver = motor::Mat4::scale(
         {receiverExtent, 1.0f, receiverExtent});
 
@@ -471,6 +477,7 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
     bool inTerrain = false;
     TerrainScene scene;
     verifySyntheticShadowRendering(game, renderer, spectator, plane, raisedObject);
+    verifyShadowCoverageFlight();
     for (int cycle = 0; cycle < 2; ++cycle)
     {
         switchScene(renderer, terrain, scene, inTerrain, spectator, field, true,
