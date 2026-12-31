@@ -52,8 +52,12 @@ and casters with `beginShadowDepthPass`, `drawShadowDepth`, and
 `endShadowDepthPass`, including relevant casters that are outside the camera
 view. A shadow suppresses only the direct directional term; ambient light,
 vertex colour, tint, and alpha remain. Until the caller completes a depth pass,
-shadow-enabled materials render without shadowing. The first comparison is
-hard edged; filtering and slope-aware bias are a later refinement.
+shadow-enabled materials render without shadowing. The renderer uses a 3 × 3
+percentage-closer comparison and a receiver-angle depth bias. These reduce
+aliasing and self-shadowing while preserving direct-light-only attenuation.
+Games that draw a custom far-depth sky can use `Renderer3D::drawBackground`;
+it keeps depth testing active, disables depth writes for that draw, and
+restores the prior depth function and write mask.
 
 The renderer test uses a synthetic plane receiver, an off-camera box caster,
 and a triangular ridge. It checks that moving the box moves its visible shadow,

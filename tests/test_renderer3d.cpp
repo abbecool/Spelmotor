@@ -169,6 +169,9 @@ motor::Mat4 directionalProjection(float halfExtent, float nearPlane,
 std::size_t countDifferentPixels(const Image& first, const Image& second,
                                  int x, int y, int width, int height)
 {
+    test::require(first.width == second.width && first.height == second.height &&
+                      first.pixels.size() == second.pixels.size(),
+                  "framebuffer comparisons require equal image dimensions");
     std::size_t changed = 0;
     for (int row = y; row < y + height; ++row)
         for (int column = x; column < x + width; ++column)
@@ -952,6 +955,69 @@ int main()
                   "default drawing after a custom shader did not restore the built-in pipeline");
     pass.releaseMesh(selectableMesh);
     pass.releaseShader(selectableShader);
+
+    constexpr const char* backgroundVertex = R"(
+        #version 330 core
+        layout(location = 0) in vec3 aPosition;
+        void main() { gl_Position = vec4(aPosition.xy, 1.0, 1.0); }
+    )";
+    constexpr const char* backgroundFragment = R"(
+        #version 330 core
+        uniform vec3 uColor;
+        out vec4 fragColor;
+        void main() { fragColor = vec4(uColor, 1.0); }
+    )";
+    const auto backgroundShader = pass.createShader(backgroundVertex, backgroundFragment);
+    const auto backgroundMesh = pass.createMesh(motor::Geometry3D{
+        {{{-1.0f, -1.0f, 0.0f}, {255, 255, 255, 255}},
+         {{3.0f, -1.0f, 0.0f}, {255, 255, 255, 255}},
+         {{-1.0f, 3.0f, 0.0f}, {255, 255, 255, 255}}}, {0, 1, 2}});
+    engine.beginFrame({17, 29, 43, 255});
+    pass.beginPass();
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    motor::ShaderParameters backgroundParameters;
+    backgroundParameters.set("uColor", motor::Vec3{0.1f, 0.7f, 0.9f});
+    pass.drawBackground(backgroundMesh, motor::Mat4::identity(), backgroundShader,
+                        backgroundParameters);
+    GLint backgroundDepthFunction = 0;
+    GLboolean backgroundDepthWrite = GL_FALSE;
+    glGetIntegerv(GL_DEPTH_FUNC, &backgroundDepthFunction);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &backgroundDepthWrite);
+    test::require(glIsEnabled(GL_DEPTH_TEST) == GL_TRUE &&
+                      backgroundDepthFunction == GL_LESS &&
+                      backgroundDepthWrite == GL_TRUE,
+                  "background draw did not preserve active depth testing and prior depth state");
+    const auto [backgroundWidth, backgroundHeight] = drawableSize();
+    const auto backgroundImage = readPixels(backgroundWidth, backgroundHeight, GL_BACK);
+    pass.endPass();
+    engine.endFrame();
+    test::require(countColor(backgroundImage, {26, 179, 230}) >
+                      static_cast<std::size_t>(backgroundWidth * backgroundHeight / 2),
+                  "far-depth background shader with typed uniforms did not cover the cleared scene");
+    constexpr const char* terrainVertex = R"(
+        #version 330 core
+        layout(location = 0) in vec3 aPosition;
+        void main() { gl_Position = vec4(aPosition.xy, 0.5, 1.0); }
+    )";
+    const auto terrainShader = pass.createShader(terrainVertex, backgroundFragment);
+    motor::ShaderParameters terrainParameters;
+    terrainParameters.set("uColor", motor::Vec3{0.2f, 0.9f, 0.3f});
+    engine.beginFrame({17, 29, 43, 255});
+    pass.beginPass();
+    pass.drawBackground(backgroundMesh, motor::Mat4::identity(), backgroundShader,
+                        backgroundParameters);
+    pass.draw(backgroundMesh, motor::Mat4::identity(), terrainShader,
+              terrainParameters);
+    const auto farTerrainImage = readPixels(backgroundWidth, backgroundHeight, GL_BACK);
+    pass.endPass();
+    engine.endFrame();
+    test::require(countColor(farTerrainImage, {51, 230, 77}) >
+                      static_cast<std::size_t>(backgroundWidth * backgroundHeight / 2),
+                  "far-depth terrain draw was blocked by background depth writes");
+    pass.releaseMesh(backgroundMesh);
+    pass.releaseShader(terrainShader);
+    pass.releaseShader(backgroundShader);
     bool releasedShaderRejected = false;
     engine.beginFrame({17, 29, 43, 255});
     pass.beginPass();
@@ -1180,15 +1246,33 @@ int main()
                                                litMaterial, placedTriangle);
     test::require(countColor(litCoplanarFaces, {200, 100, 50}) > 100,
                   "coplanar indexed faces did not receive stable full directional light");
-    const auto topLeftPixel = static_cast<std::size_t>(
-        (70 * litCoplanarFaces.width + 70) * 4);
-    const auto bottomRightPixel = static_cast<std::size_t>(
-        (50 * litCoplanarFaces.width + 90) * 4);
-    test::require(matches(litCoplanarFaces.pixels.data() + topLeftPixel,
-                          {200, 100, 50}) &&
-                      matches(litCoplanarFaces.pixels.data() + bottomRightPixel,
-                              {200, 100, 50}),
+    const auto faceBounds = colorBounds(unlitFaces, {200, 100, 50});
+    test::require(faceBounds.right > faceBounds.left &&
+                      faceBounds.bottom > faceBounds.top,
+                  "unlit coplanar face did not provide a framebuffer sample region");
+    test::require(countDifferentPixels(unlitFaces, litCoplanarFaces,
+                                       faceBounds.left, faceBounds.top,
+                                       faceBounds.right - faceBounds.left + 1,
+                                       faceBounds.bottom - faceBounds.top + 1) == 0,
                   "adjacent coplanar indexed triangles had a visible lighting seam");
+    engine.window().setWindowSize(240, 160);
+    test::require(SDL_SyncWindow(SDL_GL_GetCurrentWindow()),
+                  "SDL could not synchronize the second coplanar face resize");
+    const auto resizedCoplanarFaces = drawMaterial(
+        engine, pass, coplanarMesh, litMaterial, placedTriangle);
+    const auto resizedUnlitFaces = drawMaterial(
+        engine, pass, coplanarMesh, motor::Material3D{}, placedTriangle);
+    const auto resizedFaceBounds = colorBounds(resizedUnlitFaces, {200, 100, 50});
+    test::require(resizedFaceBounds.right > resizedFaceBounds.left &&
+                      resizedFaceBounds.bottom > resizedFaceBounds.top &&
+                      countDifferentPixels(resizedUnlitFaces, resizedCoplanarFaces,
+                                           resizedFaceBounds.left, resizedFaceBounds.top,
+                                           resizedFaceBounds.right - resizedFaceBounds.left + 1,
+                                           resizedFaceBounds.bottom - resizedFaceBounds.top + 1) == 0,
+                  "coplanar indexed faces developed a lighting seam at a second drawable size");
+    engine.window().setWindowSize(160, 120);
+    test::require(SDL_SyncWindow(SDL_GL_GetCurrentWindow()),
+                  "SDL could not restore the renderer test's initial drawable size");
     auto reversedLight = litMaterial;
     reversedLight.lightDirection = {0.0f, 0.0f, -1.0f};
     const auto reversedFaces = drawMaterial(engine, pass, coplanarMesh,

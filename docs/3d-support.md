@@ -110,7 +110,9 @@ does not change the default unlit pipeline or the 2D renderer.
 completed directional depth pass. Shadowing suppresses only the direct
 directional term and remains disabled by default. The Game submits relevant
 receivers and casters—including off-camera casters—through that depth pass.
-Filtering and slope-aware bias are deferred to the next shadow issue. See
+Shadow comparisons use a 3 × 3 percentage-closer filter and a receiver-angle
+depth bias. The minimal 3D template refreshes its terrain depth map before
+terrain color draws, regardless of whether the debug preview is visible. See
 [`materials-3d.md`](materials-3d.md) and
 [`shadow-casting-verification.md`](shadow-casting-verification.md) for the
 material contract and synthetic coverage.

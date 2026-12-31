@@ -7,8 +7,9 @@ Issue #38 started from Spelmotor `integration/m3`
 through the last completed shadow-pass matrix and compare the resulting depth
 with the directional map. Only the direct directional term is occluded;
 ambient light, vertex colour, tint, and alpha are preserved. A draw without a
-completed depth pass stays unshadowed. This first comparison is hard edged;
-filtering and bias are left for #39.
+completed depth pass stays unshadowed. Shadow comparisons use a 3 × 3
+percentage-closer filter and receiver-angle depth bias, verified separately in
+[`shadow-filter-verification.md`](shadow-filter-verification.md).
 
 ## TDD and renderer checks
 

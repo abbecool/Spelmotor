@@ -628,8 +628,17 @@ void testHeightfieldChunks()
 
     const motor::Heightfield fractional{9, 3, std::vector<float>(27, 0.0f), 0.1f};
     const motor::Heightfield fractionalEdge{4, 2, std::vector<float>(8, 0.0f), 0.1f};
-    require(motor::heightfieldGroundHeight(fractionalEdge, 3.0f * 0.1f, 0.05f).has_value(),
-            "rounded float spacing at the final Heightfield sample must remain queryable");
+    const motor::Vec3 fractionalPlacement{100.0f, 0.0f, 20.0f};
+    const float fractionalEndpoint = fractionalPlacement.x + 3.0f * 0.1f;
+    require(motor::heightfieldGroundHeight(fractionalEdge, fractionalEndpoint,
+                                           fractionalPlacement.z + 0.05f,
+                                           fractionalPlacement).has_value(),
+            "the exact float world endpoint of a placed fractional Heightfield must remain queryable");
+    require(!motor::heightfieldGroundHeight(
+                fractionalEdge, std::nextafter(fractionalEndpoint,
+                                               std::numeric_limits<float>::infinity()),
+                fractionalPlacement.z + 0.05f, fractionalPlacement),
+            "a point just beyond the placed fractional Heightfield endpoint must remain outside");
     const auto fractionalChunks = motor::makeHeightfieldChunks(fractional, 1);
     const auto fractionalWhole = motor::makeHeightfieldGeometry(fractional);
     for (std::size_t chunkIndex = 0; chunkIndex < fractionalChunks.size(); ++chunkIndex)

@@ -545,6 +545,33 @@ void OpenGLRenderer3D::draw(MeshHandle handle, const Mat4& model,
     m_stats.triangles += submitted / 3;
 }
 
+void OpenGLRenderer3D::drawBackground(MeshHandle handle, const Mat4& model,
+                                      ShaderHandle shader,
+                                      const ShaderParameters& parameters)
+{
+    ensureRendererContext("background draw");
+    if (!m_passOpen || m_shadowDepthPassOpen)
+        throw std::logic_error("3D background can only be drawn inside a 3D pass.");
+    GLint previousDepthFunction = GL_LESS;
+    GLboolean previousDepthWrite = GL_TRUE;
+    glGetIntegerv(GL_DEPTH_FUNC, &previousDepthFunction);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &previousDepthWrite);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+    try
+    {
+        draw(handle, model, shader, parameters);
+    }
+    catch (...)
+    {
+        glDepthFunc(static_cast<GLenum>(previousDepthFunction));
+        glDepthMask(previousDepthWrite);
+        throw;
+    }
+    glDepthFunc(static_cast<GLenum>(previousDepthFunction));
+    glDepthMask(previousDepthWrite);
+}
+
 void OpenGLRenderer3D::beginShadowDepthPass(const Mat4& lightViewProjection)
 {
     ensureRendererContext("shadow depth pass");

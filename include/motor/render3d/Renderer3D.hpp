@@ -74,6 +74,12 @@ public:
     // selected for this draw only; later draw calls use their requested path.
     virtual void draw(MeshHandle mesh, const Mat4& model, ShaderHandle shader,
                       const ShaderParameters& parameters = {}) = 0;
+    // Draw a custom-shader background. The shader must emit far clip depth
+    // (clip-space z == w). The renderer keeps depth testing enabled, disables
+    // depth writes, and restores the prior depth function and write mask.
+    virtual void drawBackground(MeshHandle mesh, const Mat4& model,
+                                ShaderHandle shader,
+                                const ShaderParameters& parameters = {}) = 0;
     // Render meshes into the renderer-owned directional depth target. The
     // preview is an optional screen-space diagnostic drawn inside beginPass.
     virtual void beginShadowDepthPass(const Mat4& lightViewProjection) = 0;
@@ -99,6 +105,12 @@ public:
               const ShaderParameters& parameters = {})
     {
         draw(mesh, transform.modelMatrix(), shader, parameters);
+    }
+    void drawBackground(MeshHandle mesh, const CTransform3D& transform,
+                        ShaderHandle shader,
+                        const ShaderParameters& parameters = {})
+    {
+        drawBackground(mesh, transform.modelMatrix(), shader, parameters);
     }
 };
 

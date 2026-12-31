@@ -81,9 +81,12 @@ path too. It prints a pass line or exits with an error.
 For the walking, lighting, depth-target preview and chunk-boundary demonstration,
 launch `motor_minimal_game_3d --no-font` from this directory, press T and then L
 to compare the four directions; press F to walk and run the synthetic course,
-and press P to show or hide the bounded depth preview.
-The preview displays the depth of the synthetic receiver plane and raised
-caster and follows the spectator's position and altitude. The template's
+and press P to show or hide the bounded depth preview. The preview displays
+the current shadow depth map, including terrain chunks and the raised box in
+the terrain Scene; the terrain map is refreshed before its color draw every
+frame, whether the preview is visible or not. In the playground, the preview
+uses a synthetic receiver plane and raised caster. The map follows the
+spectator's position and altitude. The template's
 synthetic Heightfield uses shared
 edge samples across all indexed chunks; startup checks matching world-space
 edge positions and elevations. Its `--smoke --no-font` path additionally

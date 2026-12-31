@@ -334,21 +334,24 @@ inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
         return std::nullopt;
     }
 
+    const float maxWorldX = placement.x +
+        static_cast<float>(heightfield.columns - 1) * heightfield.spacing;
+    const float maxWorldZ = placement.z +
+        static_cast<float>(heightfield.rows - 1) * heightfield.spacing;
+    if (worldX < placement.x || worldZ < placement.z ||
+        worldX > maxWorldX || worldZ > maxWorldZ)
+    {
+        return std::nullopt;
+    }
+    // Match the inclusive float world bounds used by character movement.
+    // Rounded world endpoints can map to a sample just beyond the exact grid
+    // extent when converted back in double precision.
+    const double maxX = static_cast<double>(heightfield.columns - 1);
+    const double maxZ = static_cast<double>(heightfield.rows - 1);
     const double sampleX = (static_cast<double>(worldX) - placement.x) /
                            heightfield.spacing;
     const double sampleZ = (static_cast<double>(worldZ) - placement.z) /
                            heightfield.spacing;
-    const double maxX = static_cast<double>(heightfield.columns - 1);
-    const double maxZ = static_cast<double>(heightfield.rows - 1);
-    const double toleranceX = 8.0 * std::numeric_limits<float>::epsilon() *
-                              std::max(1.0, maxX);
-    const double toleranceZ = 8.0 * std::numeric_limits<float>::epsilon() *
-                              std::max(1.0, maxZ);
-    if (sampleX < -toleranceX || sampleZ < -toleranceZ ||
-        sampleX > maxX + toleranceX || sampleZ > maxZ + toleranceZ)
-    {
-        return std::nullopt;
-    }
     const double clampedX = std::clamp(sampleX, 0.0, maxX);
     const double clampedZ = std::clamp(sampleZ, 0.0, maxZ);
 
