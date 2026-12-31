@@ -311,9 +311,58 @@ Image renderCoverageShadow(motor::Engine& engine, motor::Renderer3D& renderer,
     renderer.endShadowDepthPass();
 
     motor::Camera3D camera;
-    camera.setPosition({0.0f, 70.0f, 80.0f});
+    camera.setPosition({0.0f, 70.0f, viewerZ + 80.0f});
     camera.setPerspective(60.0f, 0.1f, 800.0f);
     camera.lookAt({0.0f, 0.0f, 0.0f});
+    renderer.setCamera(camera);
+    motor::Material3D material;
+    material.lightingEnabled = true;
+    material.shadowsEnabled = shadowsEnabled;
+    material.ambient = 0.2f;
+    material.directional = 0.8f;
+    material.lightDirection = lightDirection;
+    engine.beginFrame({17, 29, 43, 255});
+    renderer.beginPass();
+    renderer.draw(plane, receiver, material);
+    renderer.draw(box, caster, material);
+    renderer.endPass();
+    const auto [width, height] = drawableSize();
+    const auto image = readPixels(width, height, GL_BACK);
+    engine.endFrame();
+    return image;
+}
+
+Image renderCoverageFlightPose(motor::Engine& engine,
+                               motor::Renderer3D& renderer,
+                               motor::MeshHandle plane, motor::MeshHandle box,
+                               float viewerZ, float viewerY,
+                               bool shadowsEnabled)
+{
+    const motor::DirectionalShadowCoverage3D coverage;
+    constexpr motor::Vec3 lightDirection{0.957826f, 0.287348f, 0.0f};
+    const auto lightMatrix = coverage.lightViewProjection(
+        {0.0f, viewerY, viewerZ}, lightDirection);
+    const auto receiver = motor::Mat4::translation({0.0f, 0.0f, viewerZ}) *
+                          motor::Mat4::scale({12.0f, 1.0f, 12.0f});
+    const auto caster = motor::Mat4::translation({12.0f, 2.5f, viewerZ}) *
+                        motor::Mat4::scale({1.0f, 5.0f, 1.0f});
+    renderer.beginShadowDepthPass(lightMatrix);
+    renderer.drawShadowDepth(plane, receiver);
+    renderer.drawShadowDepth(box, caster);
+    renderer.endShadowDepthPass();
+
+    motor::Camera3D camera;
+    camera.setPosition({-5.5f, viewerY + 5.0f, viewerZ + 10.0f});
+    camera.setPerspective(24.0f, 0.1f, 800.0f);
+    camera.lookAt({-5.5f, 0.0f, viewerZ});
+    const auto [cameraWidth, cameraHeight] = drawableSize();
+    const auto casterNdc =
+        (camera.projectionMatrix(cameraWidth, cameraHeight) * camera.viewMatrix())
+            .transformPoint({12.0f, 2.5f, viewerZ});
+    if (std::abs(casterNdc.x) <= 1.0f)
+        throw std::runtime_error(
+            "flight fixture caster must remain outside the camera view (x=" +
+            std::to_string(casterNdc.x) + ")");
     renderer.setCamera(camera);
     motor::Material3D material;
     material.lightingEnabled = true;
@@ -553,6 +602,54 @@ void testShadowCoverageFade(motor::Engine& engine,
             "shadow did not fade smoothly while crossing the coverage edge");
     test::require(atEdge < nearEdge && outside == 0,
                   "shadow coverage did not fade fully beyond the map boundary");
+
+    struct FlightPose
+    {
+        const char* name;
+        float z;
+        float y;
+        bool compareWithPrevious;
+    };
+    const FlightPose flight[] = {
+        {"start", 0.0f, 5.0f, false},
+        {"coverage quarter", 37.5f, 5.0f, true},
+        {"coverage midpoint", 112.5f, 5.0f, true},
+        {"coverage edge", 149.0f, 5.0f, true},
+        {"high flight", 186.5f, 25.0f, false},
+        {"altitude reset", 224.0f, 5.0f, false}};
+    // Altitude changes alter camera scale, so those poses assert preserved
+    // receiver dimming while same-altitude movement gets frame continuity checks.
+    Image previousFrame{};
+    std::uint64_t previousDimming = 0;
+    for (const auto& pose : flight)
+    {
+        const auto baseline = renderCoverageFlightPose(
+            engine, renderer, plane, box, pose.z, pose.y, false);
+        const auto shadowed = renderCoverageFlightPose(
+            engine, renderer, plane, box, pose.z, pose.y, true);
+        const auto dimming = totalShadowDimming(baseline, shadowed);
+        if (dimming < 2000)
+            throw std::runtime_error(std::string("flight pose ") + pose.name +
+                " lost the off-screen caster's visible receiver shadow");
+
+        if (pose.compareWithPrevious)
+        {
+            const auto changed = countDifferentPixels(
+                previousFrame, shadowed, 0, 0, shadowed.width, shadowed.height);
+            const auto framePixels = static_cast<std::size_t>(
+                shadowed.width) * static_cast<std::size_t>(shadowed.height);
+            const auto dimmingDelta = dimming > previousDimming
+                ? dimming - previousDimming : previousDimming - dimming;
+            if (changed > framePixels / 20 || dimmingDelta > previousDimming / 4)
+                throw std::runtime_error(std::string("flight pose ") + pose.name +
+                    " introduced a shadow jump while coverage followed the viewer (" +
+                    std::to_string(changed) + " pixels changed, dimming " +
+                    std::to_string(dimming) + " after " +
+                    std::to_string(previousDimming) + ")");
+        }
+        previousFrame = shadowed;
+        previousDimming = dimming;
+    }
 }
 
 void testShadowDepthPreview(motor::Engine& engine, motor::Renderer3D& renderer)

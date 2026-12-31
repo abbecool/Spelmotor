@@ -51,3 +51,26 @@ DISPLAY=:99 /workspace/.tidsvik-validation/spelmotor40/motor_minimal_game_3d \
 
 These checks use Mesa software rendering, not a hardware GPU. No Windows/MSYS2
 or macOS run and no hardware-GPU manual flight check were performed.
+
+## Camera-flight framebuffer sweep
+
+The renderer test exercises the coverage matrix through the real shadow-depth
+and color framebuffer seams while the camera moves. A fixed-world receiver
+and caster are captured with the camera following viewer positions at
+light-space flight coordinates 0, 140, 150 and 160 m, with viewer altitude
+70 m. Receiver dimming fades at the edge and reaches the unshadowed
+directional-light baseline at 160 m.
+
+A second sequence captures baseline and shadowed frames at viewer positions
+(z, altitude) = (0, 5), (37.5, 5), (112.5, 5), (149, 5), (186.5, 25) and
+(224, 5) metres. The synthetic receiver and raised caster travel with the
+camera; the box is checked outside the view at every pose while its shadow
+must remain visible on the receiver. For the first four consecutive poses,
+the shadowed frame may differ by at most 5 percent of pixels and total shadow
+dimming may vary by at most 25 percent. Every pose must retain more than 2,000
+RGB counts of receiver dimming. The high-altitude and reset captures verify
+that the off-camera caster and visible receiver continue to render after the
+coverage depth center changes.
+
+This is deterministic synthetic framebuffer evidence, not an interactive
+manual flight or hardware-GPU check.
