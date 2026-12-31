@@ -118,6 +118,11 @@ void OpenGLRenderer3D::ensureProgram()
                                            shadow.y >= 0.0 && shadow.y <= 1.0 &&
                                            shadow.z >= 0.0 && shadow.z <= 1.0;
                     if (insideShadowMap) {
+                        float edgeDistance = min(
+                            min(shadow.x, 1.0 - shadow.x),
+                            min(shadow.y, 1.0 - shadow.y));
+                        float coverageFade = smoothstep(0.0, 0.08,
+                                                        edgeDistance);
                         float slopeBias = max(0.0005,
                                               0.0015 * (1.0 - diffuse));
                         vec2 texelSize = 1.0 / vec2(textureSize(
@@ -133,6 +138,7 @@ void OpenGLRenderer3D::ensureProgram()
                             }
                         }
                         visibility /= 9.0;
+                        visibility = mix(1.0, visibility, coverageFade);
                     }
                 }
                 color *= uAmbient + uDirectional * diffuse * visibility;
