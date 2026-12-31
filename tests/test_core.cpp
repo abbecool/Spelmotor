@@ -446,6 +446,82 @@ void testHeightfieldGeometry()
             "Heightfield must reject sample dimension overflow");
 }
 
+void testHeightfieldGroundQuery()
+{
+    // The four corners are deliberately non-coplanar. The mesh diagonal runs
+    // from upper-left to lower-right, so either half has a distinct height.
+    const motor::Heightfield field{3, 3,
+        {0.0f, 4.0f, 1.0f,
+         2.0f, 10.0f, 7.0f,
+         5.0f, 3.0f, 12.0f}, 2.0f};
+    const motor::Vec3 placement{10.0f, 3.0f, -6.0f};
+    const auto query = [&](float x, float z) {
+        return motor::heightfieldGroundHeight(field, x, z, placement);
+    };
+    const auto meshHeight = [&](const motor::Geometry3D& geometry, float x, float z,
+                                motor::Vec3 meshPlacement) {
+        for (std::size_t index = 0; index < geometry.indices.size(); index += 3)
+        {
+            const auto worldVertex = [&](std::size_t corner) {
+                return geometry.vertices[geometry.indices[index + corner]].position + meshPlacement;
+            };
+            const auto a = worldVertex(0);
+            const auto b = worldVertex(1);
+            const auto c = worldVertex(2);
+            const float denominator = (b.z - c.z) * (a.x - c.x) +
+                                      (c.x - b.x) * (a.z - c.z);
+            const float weightA = ((b.z - c.z) * (x - c.x) +
+                                   (c.x - b.x) * (z - c.z)) / denominator;
+            const float weightB = ((c.z - a.z) * (x - c.x) +
+                                   (a.x - c.x) * (z - c.z)) / denominator;
+            const float weightC = 1.0f - weightA - weightB;
+            if (weightA >= -1e-5f && weightB >= -1e-5f && weightC >= -1e-5f)
+                return std::optional<float>{weightA * a.y + weightB * b.y + weightC * c.y};
+        }
+        return std::optional<float>{};
+    };
+    const auto geometry = motor::makeHeightfieldGeometry(field);
+    require(query(11.0f, -5.0f).has_value(),
+            "ground query must accept positions inside a placed Heightfield");
+    require(query(10.5f, -4.5f).value() == 6.5f,
+            "ground query must interpolate the first triangle using its rendered vertices");
+    require(query(11.5f, -5.5f).value() == 7.5f,
+            "ground query must interpolate the other triangle using its rendered vertices");
+    require(query(11.0f, -5.0f).value() == 8.0f &&
+                query(12.0f, -4.0f).value() == 13.0f,
+            "ground query must follow the shared diagonal and include outer sample corners");
+    require(!query(9.999f, -5.0f).has_value() &&
+                !query(14.001f, -5.0f).has_value() &&
+                !query(11.0f, -6.001f).has_value() &&
+                !query(11.0f, -1.999f).has_value(),
+            "ground query must report positions outside any Heightfield edge");
+
+    const std::vector<motor::Vec3> samplePoints{
+        {10.5f, 0.0f, -4.5f}, {11.5f, 0.0f, -5.5f}, {11.0f, 0.0f, -5.0f},
+        {12.5f, 0.0f, -4.5f}, {12.5f, 0.0f, -5.5f}, {12.0f, 0.0f, -5.0f},
+        {12.0f, 0.0f, -4.0f}, {14.0f, 0.0f, -2.0f}, {10.0f, 0.0f, -6.0f}};
+    const auto chunks = motor::makeHeightfieldChunks(field, 1);
+    for (const auto& point : samplePoints)
+    {
+        const auto actual = motor::heightfieldGroundHeight(field, point.x, point.z, placement);
+        const auto rendered = meshHeight(geometry, point.x, point.z, placement);
+        require(actual && rendered && std::abs(*actual - *rendered) < 1e-5f,
+                "ground query must match generated triangles on both halves, diagonals, seams and corners");
+    }
+
+    const auto seamHeight = motor::heightfieldGroundHeight(field, 12.0f, -5.0f, placement);
+    const auto leftChunkHeight = meshHeight(chunks[0].geometry, 12.0f, -5.0f,
+                                            placement + chunks[0].placement);
+    const auto rightChunkHeight = meshHeight(chunks[1].geometry, 12.0f, -5.0f,
+                                             placement + chunks[1].placement);
+    require(chunks.size() == 4 && seamHeight && leftChunkHeight && rightChunkHeight &&
+                *seamHeight == *leftChunkHeight && *seamHeight == *rightChunkHeight &&
+                *seamHeight == 10.0f,
+            "ground query must match both rendered chunk edges at the seam");
+    require(query(14.0f, -2.0f).value() == 15.0f,
+            "ground query must include the far outer corner");
+}
+
 void testHeightfieldChunks()
 {
     std::vector<float> elevations(101 * 101, 0.0f);
@@ -892,6 +968,7 @@ int main()
         testViewFrustum3D();
         testPrimitiveGeometry();
         testHeightfieldGeometry();
+        testHeightfieldGroundQuery();
         testHeightfieldChunks();
         testRandomArray();
         testSharedMeshHandle();

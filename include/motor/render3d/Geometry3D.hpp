@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -307,6 +308,58 @@ inline Geometry3D makeHeightfieldGeometry(const Heightfield& heightfield)
     const std::size_t regionSize = std::max(heightfield.columns - 1,
                                             heightfield.rows - 1);
     return detail::makeHeightfieldChunkValidated(heightfield, 0, 0, regionSize).geometry;
+}
+
+// Returns the rendered terrain height at a world-space horizontal position.
+// The Heightfield is laid out from placement along +X and +Z. Positions on
+// the outer sample edges are included; positions outside the grid return nullopt.
+inline std::optional<float> heightfieldGroundHeight(const Heightfield& heightfield,
+                                                    float worldX,
+                                                    float worldZ,
+                                                    Vec3 placement = {})
+{
+    detail::validateHeightfield(heightfield);
+    if (!std::isfinite(worldX) || !std::isfinite(worldZ) ||
+        !std::isfinite(placement.x) || !std::isfinite(placement.y) ||
+        !std::isfinite(placement.z))
+    {
+        return std::nullopt;
+    }
+
+    const double sampleX = (static_cast<double>(worldX) - placement.x) /
+                           heightfield.spacing;
+    const double sampleZ = (static_cast<double>(worldZ) - placement.z) /
+                           heightfield.spacing;
+    const double maxX = static_cast<double>(heightfield.columns - 1);
+    const double maxZ = static_cast<double>(heightfield.rows - 1);
+    if (sampleX < 0.0 || sampleZ < 0.0 || sampleX > maxX || sampleZ > maxZ)
+    {
+        return std::nullopt;
+    }
+
+    const std::size_t column = std::min(static_cast<std::size_t>(sampleX),
+                                        heightfield.columns - 2);
+    const std::size_t row = std::min(static_cast<std::size_t>(sampleZ),
+                                     heightfield.rows - 2);
+    const double localX = sampleX - column;
+    const double localZ = sampleZ - row;
+    const auto elevation = [&](std::size_t sampleColumn, std::size_t sampleRow) {
+        return static_cast<double>(heightfield.elevations[
+            sampleRow * heightfield.columns + sampleColumn]);
+    };
+    const double upperLeft = elevation(column, row);
+    const double upperRight = elevation(column + 1, row);
+    const double lowerLeft = elevation(column, row + 1);
+    const double lowerRight = elevation(column + 1, row + 1);
+
+    // Mesh generation uses triangles UL-LL-LR and UL-LR-UR. The diagonal is
+    // localX == localZ, so interpolate from the matching triangle plane.
+    const double localHeight = localZ >= localX
+        ? upperLeft * (1.0 - localZ) + lowerLeft * (localZ - localX) +
+              lowerRight * localX
+        : upperLeft * (1.0 - localX) + lowerRight * localZ +
+              upperRight * (localX - localZ);
+    return static_cast<float>(localHeight + placement.y);
 }
 
 } // namespace motor
