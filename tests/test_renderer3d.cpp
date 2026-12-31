@@ -111,6 +111,20 @@ Image drawBoxes(motor::Engine& engine,
     return image;
 }
 
+Image drawMaterial(motor::Engine& engine, motor::Renderer3D& renderer,
+                   motor::MeshHandle mesh, const motor::Material3D& material,
+                   const motor::Mat4& model)
+{
+    engine.beginFrame({17, 29, 43, 255});
+    renderer.beginPass();
+    renderer.draw(mesh, model, material);
+    renderer.endPass();
+    const auto [width, height] = drawableSize();
+    auto image = readPixels(width, height, GL_BACK);
+    engine.endFrame();
+    return image;
+}
+
 struct OverlappingBoxOptions
 {
     bool nearFirst = false;
@@ -429,6 +443,12 @@ int main()
         {{{-0.4f, -0.4f, -3.0f}, {255, 255, 255, 255}},
          {{0.4f, -0.4f, -3.0f}, {255, 255, 255, 255}},
          {{0.0f, 0.4f, -3.0f}, {255, 255, 255, 255}}}, {0, 1, 2}});
+    const motor::Material3D litMaterial{
+        .tint = {255, 255, 255, 255},
+        .lightingEnabled = true,
+        .ambient = 0.2f,
+        .directional = 0.8f,
+        .lightDirection = {0.0f, 0.0f, 1.0f}};
     engine.beginFrame({17, 29, 43, 255});
     pass.beginPass();
     pass.draw(materialMesh, motor::Mat4::translation({-0.65f, 0.0f, 0.0f}));
@@ -450,6 +470,59 @@ int main()
                       tintedBounds.left > materialImage.width / 2,
                   "per-draw transforms or default material restoration moved the wrong mesh instance");
     pass.releaseMesh(materialMesh);
+    const motor::Color lightingVertexColor{200, 100, 50, 255};
+    const motor::Geometry3D coplanarFaces{
+        {{{-0.7f, -0.5f, 0.0f}, lightingVertexColor},
+         {{0.7f, -0.5f, 0.0f}, lightingVertexColor},
+         {{0.7f, 0.5f, 0.0f}, lightingVertexColor},
+         {{-0.7f, 0.5f, 0.0f}, lightingVertexColor}},
+        {0, 1, 2, 0, 2, 3}};
+    const auto coplanarMesh = pass.createMesh(coplanarFaces);
+    const motor::Mat4 placedTriangle = motor::Mat4::translation({0.0f, 0.0f, -3.0f});
+    const auto unlitFaces = drawMaterial(engine, pass, coplanarMesh,
+                                         motor::Material3D{}, placedTriangle);
+    test::require(countColor(unlitFaces, {200, 100, 50}) > 100,
+                  "default material changed vertex colour without opting into lighting");
+    const auto litCoplanarFaces = drawMaterial(engine, pass, coplanarMesh,
+                                               litMaterial, placedTriangle);
+    test::require(countColor(litCoplanarFaces, {200, 100, 50}) > 100,
+                  "coplanar indexed faces did not receive stable full directional light");
+    const auto topLeftPixel = static_cast<std::size_t>(
+        (70 * litCoplanarFaces.width + 70) * 4);
+    const auto bottomRightPixel = static_cast<std::size_t>(
+        (50 * litCoplanarFaces.width + 90) * 4);
+    test::require(matches(litCoplanarFaces.pixels.data() + topLeftPixel,
+                          {200, 100, 50}) &&
+                      matches(litCoplanarFaces.pixels.data() + bottomRightPixel,
+                              {200, 100, 50}),
+                  "adjacent coplanar indexed triangles had a visible lighting seam");
+    auto reversedLight = litMaterial;
+    reversedLight.lightDirection = {0.0f, 0.0f, -1.0f};
+    const auto reversedFaces = drawMaterial(engine, pass, coplanarMesh,
+                                            reversedLight, placedTriangle);
+    test::require(countColor(reversedFaces, {40, 20, 10}) > 100,
+                  "reversing directional light did not leave ambient-only colour");
+
+    const motor::Geometry3D tiltedFace{
+        {{{-0.7f, -0.5f, 0.0f}, lightingVertexColor},
+         {{0.7f, -0.5f, 0.0f}, lightingVertexColor},
+         {{0.0f, 0.5f, -0.75f}, lightingVertexColor}},
+        {0, 1, 2}};
+    const auto tiltedMesh = pass.createMesh(tiltedFace);
+    const auto litTiltedFace = drawMaterial(engine, pass, tiltedMesh,
+                                            litMaterial, placedTriangle);
+    test::require(countColor(litTiltedFace, {168, 84, 42}) > 100,
+                  "tilted face did not use its world-space flat normal for directional light");
+    auto rotatedLight = litMaterial;
+    rotatedLight.lightDirection = {0.70710678f, 0.0f, 0.70710678f};
+    const auto rotatedFace = drawMaterial(
+        engine, pass, coplanarMesh, rotatedLight,
+        placedTriangle * motor::Mat4::rotation(
+            motor::Quaternion::fromAxisAngleDegrees({0.0f, 1.0f, 0.0f}, 45.0f)));
+    test::require(countColor(rotatedFace, {200, 100, 50}) > 100,
+                  "rotated geometry did not light using its world-space normal");
+    pass.releaseMesh(tiltedMesh);
+    pass.releaseMesh(coplanarMesh);
     bool staleRejected = false;
     pass.beginPass();
     try { pass.draw(sharedCustomMesh, motor::Mat4::identity()); }

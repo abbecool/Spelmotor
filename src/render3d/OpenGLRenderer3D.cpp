@@ -66,23 +66,44 @@ void OpenGLRenderer3D::ensureProgram()
         uniform mat4 uProjection;
         uniform mat4 uModel;
         uniform vec4 uTint;
+        out vec3 vWorldPosition;
         out vec4 vColor;
         void main() {
-            gl_Position = uProjection * uView * uModel * vec4(aPosition, 1.0);
+            vec4 worldPosition = uModel * vec4(aPosition, 1.0);
+            gl_Position = uProjection * uView * worldPosition;
+            vWorldPosition = worldPosition.xyz;
             vColor = aColor * uTint;
         }
     )";
     constexpr char fragmentSource[] = R"(
         #version 330 core
         in vec4 vColor;
+        in vec3 vWorldPosition;
+        uniform bool uLightingEnabled;
+        uniform float uAmbient;
+        uniform float uDirectional;
+        uniform vec3 uLightDirection;
         out vec4 fragColor;
-        void main() { fragColor = vColor; }
+        void main() {
+            vec3 color = vColor.rgb;
+            if (uLightingEnabled) {
+                vec3 faceNormal = normalize(cross(dFdx(vWorldPosition),
+                                                  dFdy(vWorldPosition)));
+                float diffuse = max(dot(faceNormal, normalize(uLightDirection)), 0.0);
+                color *= uAmbient + uDirectional * diffuse;
+            }
+            fragColor = vec4(color, vColor.a);
+        }
     )";
     m_program = createShaderProgram(vertexSource, fragmentSource);
     m_viewUniform = glGetUniformLocation(m_program, "uView");
     m_projectionUniform = glGetUniformLocation(m_program, "uProjection");
     m_modelUniform = glGetUniformLocation(m_program, "uModel");
     m_tintUniform = glGetUniformLocation(m_program, "uTint");
+    m_lightingEnabledUniform = glGetUniformLocation(m_program, "uLightingEnabled");
+    m_ambientUniform = glGetUniformLocation(m_program, "uAmbient");
+    m_directionalUniform = glGetUniformLocation(m_program, "uDirectional");
+    m_lightDirectionUniform = glGetUniformLocation(m_program, "uLightDirection");
 }
 
 OpenGLRenderer3D::Mesh OpenGLRenderer3D::upload(const Geometry3D& geometry)
@@ -278,6 +299,11 @@ void OpenGLRenderer3D::draw(MeshHandle handle, const Mat4& model,
     glUniform4f(m_tintUniform, material.tint.r / 255.0f,
                 material.tint.g / 255.0f, material.tint.b / 255.0f,
                 material.tint.a / 255.0f);
+    glUniform1i(m_lightingEnabledUniform, material.lightingEnabled ? GL_TRUE : GL_FALSE);
+    glUniform1f(m_ambientUniform, material.ambient);
+    glUniform1f(m_directionalUniform, material.directional);
+    glUniform3f(m_lightDirectionUniform, material.lightDirection.x,
+                material.lightDirection.y, material.lightDirection.z);
     glBindVertexArray(found->second.vertexArray);
     glDrawElements(GL_TRIANGLES, found->second.indexCount, GL_UNSIGNED_INT, nullptr);
     ++m_stats.drawCalls;

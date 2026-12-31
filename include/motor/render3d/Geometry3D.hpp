@@ -32,6 +32,11 @@ struct Geometry3D
 struct Material3D
 {
     Color tint{};
+    bool lightingEnabled = false;
+    float ambient = 0.2f;
+    float directional = 0.8f;
+    // Direction from a surface toward the directional light, in world space.
+    Vec3 lightDirection{0.0f, 0.0f, 1.0f};
 };
 
 // Identifies a linked custom shader owned by a Renderer3D. This value does not

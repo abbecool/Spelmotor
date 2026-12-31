@@ -7,6 +7,14 @@ original colours. Materials are values supplied per draw and own no graphics
 resources, so a Game can reuse one uploaded mesh with different tints in the
 same pass. The existing two-argument draw remains the default-material path.
 
+Lighting is also opt-in per draw. Set `lightingEnabled` to use ambient and
+directional terms with a flat world-space normal calculated from fragment
+position derivatives. `lightDirection` points from a surface toward the light;
+`ambient` and `directional` are their respective scalar strengths. The default
+material leaves lighting disabled, so existing meshes keep their vertex
+colours. The lighting multiplier applies to RGB and preserves vertex and tint
+alpha.
+
 ```cpp
 const motor::MeshHandle mesh = renderer.createMesh(geometry);
 const motor::Material3D blue{{30, 90, 230, 255}};
@@ -19,10 +27,27 @@ renderer.endPass();
 renderer.releaseMesh(mesh);
 ```
 
+An opt-in lit draw can use the same indexed mesh:
+
+```cpp
+motor::Material3D lit;
+lit.lightingEnabled = true;
+lit.ambient = 0.2f;
+lit.directional = 0.8f;
+lit.lightDirection = {0.0f, 0.0f, 1.0f};
+renderer.draw(mesh, model, lit);
+```
+
 `motor_renderer3d_tests` draws one white triangle mesh with default, blue-tint,
 then default materials at distinct transforms. It checks captured framebuffer
 colours and bounds, then releases the shared mesh. The same test covers 2D
 draws queued before 3D and 2D overlays drawn after 3D.
+
+The renderer test also checks that default materials preserve vertex colour,
+coplanar indexed triangles receive stable shading, a tilted face receives
+reduced directional light, rotating a face changes its world-space lighting,
+and reversing the light leaves the ambient term. The checked values use
+synthetic geometry and framebuffer readback.
 
 Linux headless verification used the workspace's existing Xorg `:99` display,
 Mesa software rendering and `MESA_GL_VERSION_OVERRIDE=3.3`:
@@ -36,4 +61,22 @@ DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3 \
 This verifies the OpenGL 3.3 shader path under Mesa software rendering. No
 Windows run was performed for this change. In this implementation session, the
 full build completed and CTest passed all 8 registered tests with the same
-display and Mesa environment.
+display and Mesa environment. For the directional-lighting change, the
+renderer-specific test and full suite passed on Mesa 25.0.7-2+deb13u1 with an
+OpenGL 3.3 Core Profile context. No Windows verification was performed.
+
+The #35 verification commands were:
+
+```sh
+DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3 \
+  MESA_GLSL_VERSION_OVERRIDE=330 \
+  ctest --test-dir /workspace/.tidsvik-validation/spelmotor35 \
+  -R '^motor_renderer3d_tests$' --output-on-failure
+
+DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3 \
+  MESA_GLSL_VERSION_OVERRIDE=330 \
+  ctest --test-dir /workspace/.tidsvik-validation/spelmotor35 \
+  --output-on-failure
+```
+
+Both commands passed; the full suite reported 8/8 tests.

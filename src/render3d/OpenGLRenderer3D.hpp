@@ -49,6 +49,10 @@ class OpenGLRenderer3D final : public Renderer3D
     GLint m_projectionUniform = -1;
     GLint m_modelUniform = -1;
     GLint m_tintUniform = -1;
+    GLint m_lightingEnabledUniform = -1;
+    GLint m_ambientUniform = -1;
+    GLint m_directionalUniform = -1;
+    GLint m_lightDirectionUniform = -1;
     MeshHandle m_box{};
     MeshHandle m_plane{};
     std::unordered_map<std::uint32_t, Mesh> m_meshes;
