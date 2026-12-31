@@ -425,6 +425,31 @@ int main()
     pass.endPass();
     engine.endFrame();
     pass.releaseMesh(sharedCustomMesh);
+    const auto materialMesh = pass.createMesh(motor::Geometry3D{
+        {{{-0.4f, -0.4f, -3.0f}, {255, 255, 255, 255}},
+         {{0.4f, -0.4f, -3.0f}, {255, 255, 255, 255}},
+         {{0.0f, 0.4f, -3.0f}, {255, 255, 255, 255}}}, {0, 1, 2}});
+    engine.beginFrame({17, 29, 43, 255});
+    pass.beginPass();
+    pass.draw(materialMesh, motor::Mat4::translation({-0.65f, 0.0f, 0.0f}));
+    pass.draw(materialMesh, motor::Mat4::translation({0.65f, 0.0f, 0.0f}),
+              motor::Material3D{{30, 90, 230, 255}});
+    pass.draw(materialMesh, motor::Mat4::translation({0.0f, -0.8f, 0.0f}));
+    pass.endPass();
+    const auto [materialWidth, materialHeight] = drawableSize();
+    const auto materialImage = readPixels(materialWidth, materialHeight, GL_BACK);
+    engine.endFrame();
+    const auto defaultBounds = colorBounds(materialImage, {255, 255, 255});
+    const auto tintedBounds = colorBounds(materialImage, {30, 90, 230});
+    test::require(countColor(materialImage, {255, 255, 255}) > 100,
+                  "default material did not preserve white mesh vertex colours");
+    test::require(countColor(materialImage, {30, 90, 230}) > 100,
+                  "per-draw material did not apply game-supplied tint to a shared mesh");
+    test::require(defaultBounds.left < materialImage.width / 2 &&
+                      defaultBounds.right > materialImage.width / 2 &&
+                      tintedBounds.left > materialImage.width / 2,
+                  "per-draw transforms or default material restoration moved the wrong mesh instance");
+    pass.releaseMesh(materialMesh);
     bool staleRejected = false;
     pass.beginPass();
     try { pass.draw(sharedCustomMesh, motor::Mat4::identity()); }

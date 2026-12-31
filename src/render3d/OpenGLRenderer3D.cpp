@@ -65,10 +65,11 @@ void OpenGLRenderer3D::ensureProgram()
         uniform mat4 uView;
         uniform mat4 uProjection;
         uniform mat4 uModel;
+        uniform vec4 uTint;
         out vec4 vColor;
         void main() {
             gl_Position = uProjection * uView * uModel * vec4(aPosition, 1.0);
-            vColor = aColor;
+            vColor = aColor * uTint;
         }
     )";
     constexpr char fragmentSource[] = R"(
@@ -81,6 +82,7 @@ void OpenGLRenderer3D::ensureProgram()
     m_viewUniform = glGetUniformLocation(m_program, "uView");
     m_projectionUniform = glGetUniformLocation(m_program, "uProjection");
     m_modelUniform = glGetUniformLocation(m_program, "uModel");
+    m_tintUniform = glGetUniformLocation(m_program, "uTint");
 }
 
 OpenGLRenderer3D::Mesh OpenGLRenderer3D::upload(const Geometry3D& geometry)
@@ -250,6 +252,12 @@ void OpenGLRenderer3D::setCamera(const Camera3D& camera)
 
 void OpenGLRenderer3D::draw(MeshHandle handle, const Mat4& model)
 {
+    draw(handle, model, Material3D{});
+}
+
+void OpenGLRenderer3D::draw(MeshHandle handle, const Mat4& model,
+                            const Material3D& material)
+{
     if (!m_passOpen)
         throw std::logic_error("3D geometry can only be drawn inside a 3D pass.");
     const auto found = m_meshes.find(handle.value);
@@ -267,6 +275,9 @@ void OpenGLRenderer3D::draw(MeshHandle handle, const Mat4& model)
     glUniformMatrix4fv(m_viewUniform, 1, GL_FALSE, view.elements.data());
     glUniformMatrix4fv(m_projectionUniform, 1, GL_FALSE, projection.elements.data());
     glUniformMatrix4fv(m_modelUniform, 1, GL_FALSE, model.elements.data());
+    glUniform4f(m_tintUniform, material.tint.r / 255.0f,
+                material.tint.g / 255.0f, material.tint.b / 255.0f,
+                material.tint.a / 255.0f);
     glBindVertexArray(found->second.vertexArray);
     glDrawElements(GL_TRIANGLES, found->second.indexCount, GL_UNSIGNED_INT, nullptr);
     ++m_stats.drawCalls;

@@ -27,6 +27,13 @@ struct Geometry3D
     std::vector<std::uint32_t> indices;
 };
 
+// Per-draw vertex-color multiplier. This value owns no renderer resources;
+// default construction preserves the mesh's original vertex colours.
+struct Material3D
+{
+    Color tint{};
+};
+
 // Identifies a linked custom shader owned by a Renderer3D. This value does not
 // own the OpenGL program and becomes invalid after releaseShader.
 struct ShaderHandle

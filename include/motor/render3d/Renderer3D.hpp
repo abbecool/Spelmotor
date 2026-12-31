@@ -34,10 +34,17 @@ public:
     virtual void releaseShader(ShaderHandle shader) = 0;
     virtual void setCamera(const Camera3D& camera) = 0;
     virtual void draw(MeshHandle mesh, const Mat4& model) = 0;
+    virtual void draw(MeshHandle mesh, const Mat4& model,
+                      const Material3D& material) = 0;
     virtual RenderStats3D stats() const = 0;
     void draw(MeshHandle mesh, const CTransform3D& transform)
     {
         draw(mesh, transform.modelMatrix());
+    }
+    void draw(MeshHandle mesh, const CTransform3D& transform,
+              const Material3D& material)
+    {
+        draw(mesh, transform.modelMatrix(), material);
     }
 };
 
