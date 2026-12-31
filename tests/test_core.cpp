@@ -2,6 +2,7 @@
 #include <motor/Camera3D.hpp>
 #include <motor/Components3D.hpp>
 #include <motor/CharacterPhysics3D.hpp>
+#include <motor/CharacterMovement3D.hpp>
 #include <motor/Components.hpp>
 #include <motor/ECS.hpp>
 #include <motor/RandomArray.hpp>
@@ -703,6 +704,95 @@ void testHeightfieldGravity()
                 std::abs(world.getComponent<motor::CTransform3D>(variable).position.y - 2.3133f) < 1e-5f,
             "variable frame intervals must integrate gravity from the prior vertical velocity");
 }
+
+void testHeightfieldCharacterMovement()
+{
+    const motor::Heightfield flat{8, 8, std::vector<float>(64, 2.0f), 1.0f};
+    const auto makeCharacter = [](motor::ECS<>& world, motor::Vec3 position) {
+        const auto entity = world.addEntity();
+        world.addComponent<motor::CTransform3D>(entity).position = position;
+        auto& gravity = world.addComponent<motor::CCharacterGravity3D>(entity);
+        gravity.footOffset = 1.7f;
+        gravity.grounded = true;
+        return entity;
+    };
+    const auto addMovement = [](motor::ECS<>& world,
+                                motor::EntityID entity) -> motor::CCharacterMovement3D& {
+        return world.addComponent<motor::CCharacterMovement3D>(entity);
+    };
+
+    // Equivalent elapsed time must produce equivalent displacement regardless of frame partition.
+    motor::ECS<> fineWorld;
+    motor::ECS<> coarseWorld;
+    const auto fine = makeCharacter(fineWorld, {3.5f, 3.7f, 3.5f});
+    const auto coarse = makeCharacter(coarseWorld, {3.5f, 3.7f, 3.5f});
+    addMovement(fineWorld, fine).input = {0.0f, 1.0f};
+    addMovement(coarseWorld, coarse).input = {0.0f, 1.0f};
+    for (int frame = 0; frame < 30; ++frame)
+        motor::updateHeightfieldCharacterMovement(fineWorld, flat, 1.0f / 60.0f, 0.0f);
+    motor::updateHeightfieldCharacterMovement(coarseWorld, flat, 0.5f, 0.0f);
+    const auto finePosition = fineWorld.getComponent<motor::CTransform3D>(fine).position;
+    const auto coarsePosition = coarseWorld.getComponent<motor::CTransform3D>(coarse).position;
+    require(std::abs(finePosition.z - coarsePosition.z) < 1e-5f,
+            "equal walking time must produce equal travel across frame intervals");
+
+    // Walking and running speeds are configurable and switching is immediate.
+    auto& pace = fineWorld.getComponent<motor::CCharacterMovement3D>(fine);
+    pace.walkingSpeed = 2.0f;
+    pace.runningSpeed = 5.0f;
+    pace.running = true;
+    const float beforeRun = finePosition.z;
+    motor::updateHeightfieldCharacterMovement(fineWorld, flat, 0.2f, 0.0f);
+    require(std::abs(fineWorld.getComponent<motor::CTransform3D>(fine).position.z -
+                     (beforeRun - 1.0f)) < 1e-5f,
+            "running must use the configured running speed");
+    pace.running = false;
+    const float beforeWalk = fineWorld.getComponent<motor::CTransform3D>(fine).position.z;
+    motor::updateHeightfieldCharacterMovement(fineWorld, flat, 0.25f, 0.0f);
+    require(std::abs(fineWorld.getComponent<motor::CTransform3D>(fine).position.z -
+                     (beforeWalk - 0.5f)) < 1e-5f,
+            "walking must use the configured walking speed after a run");
+
+    // A descending rendered surface remains in contact, including through a chunk seam.
+    std::vector<float> descending;
+    for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 5; ++column)
+            descending.push_back(4.0f - static_cast<float>(column));
+    const motor::Heightfield slope{5, 3, descending, 1.0f};
+    const auto chunks = motor::makeHeightfieldChunks(slope, 2);
+    require(chunks.size() == 2 && chunks[0].placement.x + 2.0f == chunks[1].placement.x,
+            "walking fixture must cross a generated chunk seam");
+    motor::ECS<> slopeWorld;
+    const auto walker = makeCharacter(slopeWorld, {1.5f, 4.7f, 1.0f});
+    auto& slopeMovement = addMovement(slopeWorld, walker);
+    slopeMovement.input = {0.0f, 1.0f};
+    slopeMovement.walkingSpeed = 2.0f;
+    motor::updateHeightfieldCharacterMovement(slopeWorld, slope, 1.0f, 1.57079632679f);
+    const auto slopePosition = slopeWorld.getComponent<motor::CTransform3D>(walker).position;
+    require(std::abs(slopePosition.x - 3.5f) < 1e-5f &&
+                std::abs(slopePosition.y - 2.2f) < 1e-5f &&
+                slopeWorld.getComponent<motor::CCharacterGravity3D>(walker).grounded &&
+                slopeWorld.getComponent<motor::CCharacterGravity3D>(walker).verticalVelocity == 0.0f,
+            "grounded movement must descend while retaining foot contact across a chunk seam");
+
+    // Diagonal input is normalized; at an outer corner it stops at the field boundary.
+    motor::ECS<> diagonalWorld;
+    const auto diagonal = makeCharacter(diagonalWorld, {6.5f, 3.7f, 0.5f});
+    auto& diagonalMovement = addMovement(diagonalWorld, diagonal);
+    diagonalMovement.input = {1.0f, -1.0f};
+    diagonalMovement.walkingSpeed = 1.0f;
+    motor::updateHeightfieldCharacterMovement(diagonalWorld, flat, 0.5f, 0.0f);
+    const auto diagonalPosition = diagonalWorld.getComponent<motor::CTransform3D>(diagonal).position;
+    require(std::abs(std::hypot(diagonalPosition.x - 6.5f,
+                                diagonalPosition.z - 0.5f) - 0.5f) < 1e-5f,
+            "diagonal movement must be normalized to the walking speed");
+    diagonalMovement.input = {1.0f, -1.0f};
+    motor::updateHeightfieldCharacterMovement(diagonalWorld, flat, 10.0f, 0.0f);
+    const auto corner = diagonalWorld.getComponent<motor::CTransform3D>(diagonal).position;
+    require(corner.x == 7.0f && corner.z == 7.0f &&
+                diagonalWorld.getComponent<motor::CCharacterGravity3D>(diagonal).grounded,
+            "movement must stop at the outer Heightfield corner and retain contact");
+}
 void testPrimitiveGeometry()
 {
     const auto requireTrianglesAreValid = [](const motor::Geometry3D& geometry,
@@ -1055,6 +1145,7 @@ int main()
         testHeightfieldGroundFaceQuery();
         testHeightfieldChunks();
         testHeightfieldGravity();
+        testHeightfieldCharacterMovement();
         testRandomArray();
         testSharedMeshHandle();
         testWorld3DSubmission();

@@ -4,6 +4,7 @@
 #include <motor/Audio.hpp>
 #include <motor/Camera2D.hpp>
 #include <motor/Camera3D.hpp>
+#include <motor/CharacterMovement3D.hpp>
 #include <motor/Components.hpp>
 #include <motor/Components3D.hpp>
 #include <motor/ECS.hpp>
