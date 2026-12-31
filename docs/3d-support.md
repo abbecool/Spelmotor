@@ -6,7 +6,7 @@ Q1–Q57 are settled. [Round 4](3d-round-4.md) covers the public API and terrain
 
 Starting a 3D Game should be as easy as starting a 2D Game. Keep the existing moving sprite example as the basis for the 2D Game template and add a playable 3D Game template. Both should build in Spelmotor and be easy to copy into independent repositories that pin motor as a submodule.
 
-Round 3 refined the original player idea. The first playable Game controls a free-flying camera and has no visible player. The Game should need no graphics API calls, shader code or manual matrix setup. Support first-person, third-person, top-down and isometric Games.
+Round 3 refined the original player idea. The first playable Game controls a free-flying camera and has no visible player. Ordinary Games should need no graphics API calls, shader code or manual matrix setup. Support first-person, third-person, top-down and isometric Games.
 
 When the design is agreed, organize GitHub issues in two sets.
 
@@ -53,7 +53,7 @@ The spectator can fly through geometry in the first playable build. Later add re
 
 ### Rendering and transforms (Q39–Q42)
 
-Use one internal unlit 3D shader with vertex colors, indexed geometry and depth testing. Center both meshes at the origin. A unit cube measures one meter on each axis. A unit plane spans one meter along X and Z at Y = 0. Placing a unit cube at (0, 0.5, 0) rests it on that plane.
+Use one internal unlit 3D shader with vertex colors, indexed geometry and depth testing for the default mesh pipeline. Center both meshes at the origin. A unit cube measures one meter on each axis. A unit plane spans one meter along X and Z at Y = 0. Placing a unit cube at (0, 0.5, 0) rests it on that plane.
 
 CTransform3D defaults to zero position, identity quaternion and unit scale. Support nonuniform scale. Defer parent-child transform propagation to Advanced.
 
@@ -92,3 +92,7 @@ Plan one parent GitHub issue with small dependency-linked children suitable for 
 Use locally supplied Heaven-Hell fonts and document setup. Do not redistribute them. The HUD uses Minecraft.ttf.
 
 Test public behavior through known math and projection results, transform outcomes, observable ECS submissions and input events. Use repeatable visual checks for rendering, build and launch checks for templates, and existing tests plus Heaven-Hell gameplay for compatibility.
+
+## Phase 2 · Optional custom shader compilation
+
+As a narrow OpenGL-specific exception to the backend-independent 3D interface, a Game may compile and release a GLSL program through `Renderer3D` when it selects the OpenGL driver. This API reports vertex, fragment and program-link diagnostics and owns the compiled program until release or renderer destruction. It does not select or bind that program for mesh draws; the existing default unlit pipeline remains unchanged. Ordinary Games still need no shader source or graphics API calls.

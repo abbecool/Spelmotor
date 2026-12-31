@@ -28,6 +28,8 @@ OpenGLRenderer3D::~OpenGLRenderer3D()
         return;
     for (auto& [id, mesh] : m_meshes)
         deleteMesh(mesh);
+    for (const auto& [id, program] : m_customPrograms)
+        glDeleteProgram(program);
     if (m_program) glDeleteProgram(m_program);
 }
 
@@ -203,6 +205,42 @@ void OpenGLRenderer3D::releaseMesh(MeshHandle handle)
         throw std::invalid_argument("MeshHandle does not refer to a live mesh in this Renderer3D.");
     deleteMesh(found->second);
     m_meshes.erase(found);
+}
+
+ShaderHandle OpenGLRenderer3D::createShader(const char* vertexSource,
+                                            const char* fragmentSource)
+{
+    ensureRendererContext("3D shader creation");
+    ensureOutsidePass("3D shader creation");
+    if (!vertexSource || !fragmentSource)
+        throw std::invalid_argument("3D shader sources must not be null.");
+    if (m_nextShaderId == 0)
+        throw std::overflow_error("Renderer3D exhausted its custom shader identifiers.");
+
+    const GLuint program = createShaderProgram(vertexSource, fragmentSource);
+    const std::uint32_t id = m_nextShaderId;
+    try
+    {
+        m_customPrograms.emplace(id, program);
+    }
+    catch (...)
+    {
+        glDeleteProgram(program);
+        throw;
+    }
+    m_nextShaderId = id == std::numeric_limits<std::uint32_t>::max() ? 0 : id + 1;
+    return ShaderHandle{id};
+}
+
+void OpenGLRenderer3D::releaseShader(ShaderHandle handle)
+{
+    ensureRendererContext("3D shader release");
+    ensureOutsidePass("3D shader release");
+    const auto found = m_customPrograms.find(handle.value);
+    if (found == m_customPrograms.end())
+        throw std::invalid_argument("ShaderHandle does not refer to a live shader in this Renderer3D.");
+    glDeleteProgram(found->second);
+    m_customPrograms.erase(found);
 }
 
 void OpenGLRenderer3D::setCamera(const Camera3D& camera)

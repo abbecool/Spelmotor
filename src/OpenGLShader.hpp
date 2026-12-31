@@ -20,7 +20,8 @@ inline std::string getObjectInfoLog(unsigned int object, unsigned int lengthQuer
     return log;
 }
 
-inline unsigned int compileShader(unsigned int type, const char* source)
+inline unsigned int compileShader(unsigned int type, const char* source,
+                                  const char* stage)
 {
     unsigned int shader = glCreateShader(type);
     if (!shader)
@@ -40,7 +41,8 @@ inline unsigned int compileShader(unsigned int type, const char* source)
     const std::string infoLog = getObjectInfoLog(
         shader, GL_INFO_LOG_LENGTH, glGetShaderiv, glGetShaderInfoLog);
     glDeleteShader(shader);
-    throw std::runtime_error(std::string("OpenGL shader compile failed: ") +
+    throw std::runtime_error(std::string("OpenGL ") + stage +
+                             " shader compile failed: " +
                              infoLog);
 }
 
@@ -63,8 +65,8 @@ inline unsigned int createShaderProgram(const char* vertexSource,
             }
         }
     };
-    const Shader vertex{compileShader(GL_VERTEX_SHADER, vertexSource)};
-    const Shader fragment{compileShader(GL_FRAGMENT_SHADER, fragmentSource)};
+    const Shader vertex{compileShader(GL_VERTEX_SHADER, vertexSource, "vertex")};
+    const Shader fragment{compileShader(GL_FRAGMENT_SHADER, fragmentSource, "fragment")};
 
     Program program{glCreateProgram()};
     if (!program.id)
@@ -86,7 +88,7 @@ inline unsigned int createShaderProgram(const char* vertexSource,
 
     const std::string infoLog = getObjectInfoLog(
         program.id, GL_INFO_LOG_LENGTH, glGetProgramiv, glGetProgramInfoLog);
-    throw std::runtime_error(std::string("OpenGL shader link failed: ") +
+    throw std::runtime_error(std::string("OpenGL program link failed: ") +
                              infoLog);
 }
 } // namespace motor

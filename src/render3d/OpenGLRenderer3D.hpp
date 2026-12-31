@@ -52,6 +52,8 @@ class OpenGLRenderer3D final : public Renderer3D
     MeshHandle m_plane{};
     std::unordered_map<std::uint32_t, Mesh> m_meshes;
     std::uint32_t m_nextMeshId = 3;
+    std::unordered_map<std::uint32_t, GLuint> m_customPrograms;
+    std::uint32_t m_nextShaderId = 1;
     std::thread::id m_rendererThread;
 
     void ensureProgram();
@@ -72,6 +74,9 @@ public:
     MeshHandle createPlane() override;
     MeshHandle createMesh(const Geometry3D& geometry) override;
     void releaseMesh(MeshHandle mesh) override;
+    ShaderHandle createShader(const char* vertexSource,
+                              const char* fragmentSource) override;
+    void releaseShader(ShaderHandle shader) override;
     void setCamera(const Camera3D& camera) override;
     void draw(MeshHandle mesh, const Mat4& model) override;
     RenderStats3D stats() const override { return m_stats; }

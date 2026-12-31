@@ -27,6 +27,18 @@ struct Geometry3D
     std::vector<std::uint32_t> indices;
 };
 
+// Identifies a linked custom shader owned by a Renderer3D. This value does not
+// own the OpenGL program and becomes invalid after releaseShader.
+struct ShaderHandle
+{
+    std::uint32_t value = 0;
+
+    constexpr ShaderHandle() = default;
+    constexpr explicit ShaderHandle(std::uint32_t id) : value(id) {}
+
+    friend constexpr bool operator==(ShaderHandle, ShaderHandle) = default;
+};
+
 // Returns a one-meter box centered at the origin, with a solid color per face.
 inline Geometry3D makeBoxGeometry()
 {

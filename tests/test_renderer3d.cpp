@@ -243,6 +243,51 @@ int main()
     motor::Engine engine(config);
     auto& pass = engine.renderer3D();
 
+    constexpr const char* validVertex = R"(
+        #version 330 core
+        layout(location = 0) in vec3 aPosition;
+        void main() { gl_Position = vec4(aPosition, 1.0); }
+    )";
+    constexpr const char* validFragment = R"(
+        #version 330 core
+        out vec4 fragColor;
+        void main() { fragColor = vec4(1.0); }
+    )";
+    const auto customShader = pass.createShader(validVertex, validFragment);
+    pass.releaseShader(customShader);
+    bool vertexDiagnostic = false;
+    try { (void)pass.createShader("#version 330 core\nvoid main() { broken }", validFragment); }
+    catch (const std::runtime_error& error) {
+        vertexDiagnostic = std::string(error.what()).find("vertex shader compile failed") !=
+                           std::string::npos;
+    }
+    test::require(vertexDiagnostic, "invalid vertex shader did not identify its stage");
+    bool fragmentDiagnostic = false;
+    try { (void)pass.createShader(validVertex, "#version 330 core\nvoid main() { broken }"); }
+    catch (const std::runtime_error& error) {
+        fragmentDiagnostic = std::string(error.what()).find("fragment shader compile failed") !=
+                             std::string::npos;
+    }
+    test::require(fragmentDiagnostic, "invalid fragment shader did not identify its stage");
+    constexpr const char* mismatchedVertex = R"(
+        #version 330 core
+        out vec3 vValue;
+        void main() { vValue = vec3(1.0); gl_Position = vec4(0.0); }
+    )";
+    constexpr const char* mismatchedFragment = R"(
+        #version 330 core
+        in vec4 vValue;
+        out vec4 fragColor;
+        void main() { fragColor = vValue; }
+    )";
+    bool linkDiagnostic = false;
+    try { (void)pass.createShader(mismatchedVertex, mismatchedFragment); }
+    catch (const std::runtime_error& error) {
+        linkDiagnostic = std::string(error.what()).find("program link failed") !=
+                         std::string::npos;
+    }
+    test::require(linkDiagnostic, "incompatible shader pair did not identify link failure");
+
     engine.beginFrame({17, 29, 43, 255});
     engine.renderer().fillRect({0, 0, 4, 4}, {255, 0, 0, 255});
     pass.beginPass();
