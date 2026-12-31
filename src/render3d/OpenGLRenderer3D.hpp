@@ -37,14 +37,40 @@ class OpenGLRenderer3D final : public Renderer3D
         GLsizei indexCount = 0;
     };
 
+    struct ShadowPassState
+    {
+        GLint drawFramebuffer = 0;
+        GLint readFramebuffer = 0;
+        GLint viewport[4]{};
+        GLint depthFunction = GL_LESS;
+        GLint program = 0;
+        GLint vertexArray = 0;
+        GLboolean depthWrite = GL_TRUE;
+        GLdouble clearDepth = 1.0;
+        GLboolean depthTest = GL_FALSE;
+        GLboolean scissorTest = GL_FALSE;
+        GLboolean cullFace = GL_FALSE;
+    };
+
     SDL_Window* m_window = nullptr;
     SDL_GLContext m_context = nullptr;
     OpenGLRenderBackend* m_2dBackend = nullptr;
     PassState m_previousState;
     bool m_passOpen = false;
+    bool m_shadowDepthPassOpen = false;
     bool m_depthClearPending = true;
     RenderStats3D m_stats;
     GLuint m_program = 0;
+    GLuint m_shadowDepthFramebuffer = 0;
+    GLuint m_shadowDepthTexture = 0;
+    GLuint m_shadowDepthProgram = 0;
+    GLuint m_shadowPreviewProgram = 0;
+    GLuint m_shadowPreviewVertexArray = 0;
+    GLuint m_shadowPreviewVertexBuffer = 0;
+    GLint m_shadowViewProjectionUniform = -1;
+    GLint m_shadowModelUniform = -1;
+    GLint m_shadowPreviewTextureUniform = -1;
+    ShadowPassState m_previousShadowState;
     GLint m_viewUniform = -1;
     GLint m_projectionUniform = -1;
     GLint m_modelUniform = -1;
@@ -62,6 +88,9 @@ class OpenGLRenderer3D final : public Renderer3D
     std::thread::id m_rendererThread;
 
     void ensureProgram();
+    void ensureShadowDepthTarget();
+    void ensureShadowDepthProgram();
+    void ensureShadowPreviewProgram();
     void ensureRendererContext(const char* operation) const;
     void ensureOutsidePass(const char* operation) const;
     static void deleteMesh(Mesh& mesh);
@@ -86,6 +115,11 @@ public:
     void draw(MeshHandle mesh, const Mat4& model) override;
     void draw(MeshHandle mesh, const Mat4& model,
               const Material3D& material) override;
+    void beginShadowDepthPass(const Mat4& lightViewProjection) override;
+    void drawShadowDepth(MeshHandle mesh, const Mat4& model) override;
+    void endShadowDepthPass() override;
+    void drawShadowDepthPreview(int x, int y, int width, int height) override;
+    std::pair<int, int> shadowDepthTargetSize() const override;
     RenderStats3D stats() const override { return m_stats; }
 
 private:

@@ -96,3 +96,12 @@ Test public behavior through known math and projection results, transform outcom
 ## Phase 2 · Optional custom shader compilation
 
 As a narrow OpenGL-specific exception to the backend-independent 3D interface, a Game may compile and release a GLSL program through `Renderer3D` when it selects the OpenGL driver. This API reports vertex, fragment and program-link diagnostics and owns the compiled program until release or renderer destruction. It does not select or bind that program for mesh draws; the existing default unlit pipeline remains unchanged. Ordinary Games still need no shader source or graphics API calls.
+
+## Phase 3 · Directional shadow-depth diagnostics
+
+The OpenGL `Renderer3D` provides an optional 4096 × 4096 directional depth
+pass. A Game supplies a light view-projection matrix and draws caster Meshes
+through the depth-only path. After ending that pass, it can draw a bounded
+grayscale depth preview inside a normal 3D pass. The renderer restores the
+previous framebuffer and viewport when the depth pass ends. This diagnostic
+does not change the default unlit pipeline or the 2D renderer.

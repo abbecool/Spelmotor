@@ -21,6 +21,11 @@
 static_assert(requires(motor::Engine& engine) {
     engine.renderer3D().beginPass();
     engine.renderer3D().endPass();
+    engine.renderer3D().beginShadowDepthPass(motor::Mat4::identity());
+    engine.renderer3D().drawShadowDepth(motor::MeshHandle{}, motor::Mat4::identity());
+    engine.renderer3D().endShadowDepthPass();
+    engine.renderer3D().drawShadowDepthPreview(0, 0, 32, 32);
+    engine.renderer3D().shadowDepthTargetSize();
 });
 
 namespace
@@ -123,6 +128,177 @@ Image drawMaterial(motor::Engine& engine, motor::Renderer3D& renderer,
     auto image = readPixels(width, height, GL_BACK);
     engine.endFrame();
     return image;
+}
+
+Image drawShadowPreview(motor::Engine& engine, motor::Renderer3D& renderer,
+                        const motor::Mat4& lightViewProjection,
+                        motor::MeshHandle plane, motor::MeshHandle box)
+{
+    renderer.beginShadowDepthPass(lightViewProjection);
+    renderer.drawShadowDepth(plane,
+                             motor::Mat4::scale({6.0f, 1.0f, 6.0f}));
+    renderer.drawShadowDepth(
+        box, motor::Mat4::translation({0.0f, 1.0f, 0.0f}));
+    renderer.endShadowDepthPass();
+
+    renderer.setCamera(motor::Camera3D{});
+    engine.beginFrame({17, 29, 43, 255});
+    renderer.beginPass();
+    renderer.drawShadowDepthPreview(8, 8, 96, 96);
+    renderer.endPass();
+    const auto [width, height] = drawableSize();
+    auto image = readPixels(width, height, GL_BACK);
+    engine.endFrame();
+    return image;
+}
+
+motor::Mat4 directionalProjection(float halfExtent, float nearPlane,
+                                  float farPlane)
+{
+    motor::Mat4 projection;
+    projection.elements.fill(0.0f);
+    projection(0, 0) = 1.0f / halfExtent;
+    projection(1, 1) = 1.0f / halfExtent;
+    projection(2, 2) = -2.0f / (farPlane - nearPlane);
+    projection(2, 3) = -(farPlane + nearPlane) / (farPlane - nearPlane);
+    projection(3, 3) = 1.0f;
+    return projection;
+}
+
+std::size_t countDifferentPixels(const Image& first, const Image& second,
+                                 int x, int y, int width, int height)
+{
+    std::size_t changed = 0;
+    for (int row = y; row < y + height; ++row)
+        for (int column = x; column < x + width; ++column)
+        {
+            const auto offset = static_cast<std::size_t>(
+                (row * first.width + column) * 4);
+            if (!std::equal(first.pixels.begin() + offset,
+                            first.pixels.begin() + offset + 3,
+                            second.pixels.begin() + offset))
+                ++changed;
+        }
+    return changed;
+}
+
+void testShadowDepthPreview(motor::Engine& engine, motor::Renderer3D& renderer)
+{
+    const auto size = renderer.shadowDepthTargetSize();
+    test::require(size.first == 4096 && size.second == 4096,
+                  "directional shadow depth target must start at 4096 by 4096");
+
+    const auto plane = renderer.createPlane();
+    const auto box = renderer.createBox();
+    motor::Camera3D light;
+    light.setPosition({5.0f, 7.0f, 6.0f});
+    light.lookAt({0.0f, 0.0f, 0.0f});
+    const auto lightViewProjection =
+        directionalProjection(8.0f, 0.1f, 30.0f) * light.viewMatrix();
+    const auto first = drawShadowPreview(
+        engine, renderer, lightViewProjection, plane, box);
+
+    GLint framebufferBefore = 0;
+    GLint viewportBefore[4]{};
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebufferBefore);
+    glGetIntegerv(GL_VIEWPORT, viewportBefore);
+    glViewport(9, 7, 43, 37);
+    GLint customViewport[4]{};
+    glGetIntegerv(GL_VIEWPORT, customViewport);
+    renderer.beginShadowDepthPass(
+        light.projectionMatrix(1.0f) * light.viewMatrix());
+    renderer.drawShadowDepth(plane,
+                             motor::Mat4::scale({6.0f, 1.0f, 6.0f}));
+    renderer.drawShadowDepth(
+        box, motor::Mat4::translation({0.0f, 1.0f, 0.0f}));
+    renderer.endShadowDepthPass();
+    GLint framebufferAfter = 0;
+    GLint viewportAfter[4]{};
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebufferAfter);
+    glGetIntegerv(GL_VIEWPORT, viewportAfter);
+    test::require(framebufferAfter == framebufferBefore,
+                  "shadow depth pass did not restore the framebuffer");
+    test::require(std::equal(std::begin(customViewport), std::end(customViewport),
+                             std::begin(viewportAfter)),
+                  "shadow depth pass did not restore the viewport");
+
+    int minimum = 255;
+    int maximum = 0;
+    for (int row = 8; row < 104; ++row)
+        for (int column = 8; column < 104; ++column)
+        {
+            const auto offset = static_cast<std::size_t>(
+                (row * first.width + column) * 4);
+            minimum = std::min(minimum, static_cast<int>(first.pixels[offset]));
+            maximum = std::max(maximum, static_cast<int>(first.pixels[offset]));
+        }
+    test::require(maximum - minimum > 20,
+                  "depth preview did not show separation between receiver and raised caster");
+
+    const auto sampledDepth = [&](motor::Vec3 worldPosition) {
+        const auto clip = lightViewProjection.transformPoint(worldPosition);
+        const int column = 8 + static_cast<int>((clip.x * 0.5f + 0.5f) * 96.0f);
+        const int row = 8 + static_cast<int>((clip.y * 0.5f + 0.5f) * 96.0f);
+        if (column < 8 || column >= 104 || row < 8 || row >= 104)
+            return -1;
+        const auto offset = static_cast<std::size_t>(
+            (row * first.width + column) * 4);
+        return static_cast<int>(first.pixels[offset]);
+    };
+    const int casterDepth = sampledDepth({0.0f, 1.5f, 0.0f});
+    int receiverDepthDifference = 0;
+    for (const auto receiver : {motor::Vec3{3.0f, 0.0f, 3.0f},
+                                motor::Vec3{-3.0f, 0.0f, 3.0f},
+                                motor::Vec3{3.0f, 0.0f, -3.0f},
+                                motor::Vec3{-3.0f, 0.0f, -3.0f}})
+    {
+        const int depth = sampledDepth(receiver);
+        if (depth >= 0)
+            receiverDepthDifference = std::max(
+                receiverDepthDifference, std::abs(depth - casterDepth));
+    }
+    test::require(casterDepth >= 0 && receiverDepthDifference > 5,
+                  "preview did not distinguish raised caster depth from a receiver patch");
+
+    motor::Camera3D changedLight;
+    changedLight.setPosition({-6.0f, 5.0f, 3.0f});
+    changedLight.lookAt({0.0f, 0.0f, 0.0f});
+    const auto changedLightViewProjection =
+        directionalProjection(8.0f, 0.1f, 30.0f) * changedLight.viewMatrix();
+    const auto changed = drawShadowPreview(
+        engine, renderer, changedLightViewProjection, plane, box);
+    test::require(countDifferentPixels(first, changed, 8, 8, 96, 96) > 50,
+                  "changing the directional light did not change the depth preview");
+
+    engine.beginFrame({17, 29, 43, 255});
+    renderer.beginPass();
+    bool rejectedOutOfBoundsPreview = false;
+    try
+    {
+        renderer.drawShadowDepthPreview(300, 150, 32, 32);
+    }
+    catch (const std::out_of_range&)
+    {
+        rejectedOutOfBoundsPreview = true;
+    }
+    renderer.endPass();
+    engine.endFrame();
+    test::require(rejectedOutOfBoundsPreview,
+                  "shadow depth preview accepted a rectangle outside the viewport");
+
+    glViewport(customViewport[0], customViewport[1], customViewport[2],
+               customViewport[3]);
+    renderer.beginPass();
+    renderer.draw(box, motor::Mat4::translation({0.0f, 0.0f, -3.0f}));
+    renderer.endPass();
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebufferAfter);
+    glGetIntegerv(GL_VIEWPORT, viewportAfter);
+    test::require(framebufferAfter == framebufferBefore,
+                  "normal drawing after the depth pass changed the framebuffer");
+    test::require(std::equal(std::begin(customViewport), std::end(customViewport),
+                             std::begin(viewportAfter)),
+                  "normal drawing after the depth pass did not restore the viewport");
+    glViewport(0, 0, drawableSize().first, drawableSize().second);
 }
 
 struct OverlappingBoxOptions
@@ -706,6 +882,7 @@ int main()
     glClearDepth(1.0);
     const auto [drawableWidth, drawableHeight] = drawableSize();
     glViewport(0, 0, drawableWidth, drawableHeight);
+    testShadowDepthPreview(engine, pass);
     const auto withoutPass = drawFrame(engine, false);
     const auto withPass = drawFrame(engine, true);
     test::require(withoutPass.pixels == withPass.pixels,

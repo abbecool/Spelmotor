@@ -17,6 +17,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -36,6 +37,43 @@ motor::Vec3 terrainLightDirection(int direction)
         {0.0f, 0.0f, 1.0f}, {-1.0f, 0.0f, 0.0f},
         {0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}};
     return directions[direction % 4];
+}
+
+motor::Mat4 directionalLightProjection(float halfWidth, float halfHeight,
+                                       float nearPlane, float farPlane)
+{
+    motor::Mat4 projection;
+    projection.elements.fill(0.0f);
+    projection(0, 0) = 1.0f / halfWidth;
+    projection(1, 1) = 1.0f / halfHeight;
+    projection(2, 2) = -2.0f / (farPlane - nearPlane);
+    projection(2, 3) = -(farPlane + nearPlane) / (farPlane - nearPlane);
+    projection(3, 3) = 1.0f;
+    return projection;
+}
+
+void renderSyntheticShadowDepth(motor::Renderer3D& renderer,
+                                motor::MeshHandle plane,
+                                motor::MeshHandle box,
+                                int lightDirection)
+{
+    const auto direction = terrainLightDirection(lightDirection);
+    motor::Camera3D lightCamera;
+    lightCamera.setPosition({direction.x * 12.0f, 12.0f,
+                             direction.z * 12.0f});
+    lightCamera.lookAt({0.0f, 0.0f, 0.0f});
+    const auto lightViewProjection =
+        directionalLightProjection(8.0f, 8.0f, 0.1f, 40.0f) *
+        lightCamera.viewMatrix();
+
+    renderer.beginShadowDepthPass(lightViewProjection);
+    renderer.drawShadowDepth(plane,
+                             motor::Mat4::scale({12.0f, 1.0f, 12.0f}));
+    motor::CTransform3D raisedCaster;
+    raisedCaster.position = {0.0f, 1.25f, 0.0f};
+    raisedCaster.scale = {2.0f, 2.5f, 2.0f};
+    renderer.drawShadowDepth(box, raisedCaster);
+    renderer.endShadowDepthPass();
 }
 
 motor::Heightfield makeLandscape(std::size_t side = sampleSide)
@@ -300,13 +338,14 @@ void switchScene(motor::Renderer3D& renderer, motor::ECS<>& terrain,
 
 void presentStatus(motor::Engine& game, bool hasHudFont,
                       const std::string& hudFontName, const std::string& status,
-                   int gameFps, bool inTerrain, int lightDirection)
+                   int gameFps, bool inTerrain, int lightDirection,
+                   bool shadowPreview = false)
 {
     if (hasHudFont)
     {
         auto& hud = game.renderer();
         hud.fillRect({12.0f, 12.0f, 640.0f, 190.0f}, {0, 0, 0, 190});
-        hud.drawText({"Click: capture mouse | T: Scene | C: culling | L: light",
+        hud.drawText({"Click: capture | T: scene | C: cull | L: light | P: depth",
                       hudFontName, {20.0f, 18.0f, 610.0f, 22.0f},
                       {255, 255, 255, 255}});
         hud.drawText({"W/S: forward/back    A/D: strafe", hudFontName,
@@ -329,18 +368,38 @@ void presentStatus(motor::Engine& game, bool hasHudFont,
     else
     {
         game.window().setWindowTitle("motor minimal 3D Game | " + status +
-                                     " | " + std::to_string(gameFps) + " FPS");
+                                     " | shadow preview " +
+                                     (shadowPreview ? "on" : "off") + " | " +
+                                     std::to_string(gameFps) + " FPS");
         game.endFrame();
     }
+}
+
+void drawShadowPreview(motor::Engine& game, motor::Renderer3D& renderer,
+                       example3d::SpectatorControls& spectator,
+                       motor::MeshHandle plane, motor::MeshHandle box,
+                       int lightDirection)
+{
+    renderSyntheticShadowDepth(renderer, plane, box, lightDirection);
+    const auto size = game.window().pixelSize();
+    if (size.w <= 0 || size.h <= 0)
+        return;
+    renderer.setCamera(spectator.camera());
+    renderer.beginPass();
+    renderer.drawShadowDepthPreview(size.w - 172, 12, 160, 160);
+    renderer.endPass();
 }
 
 void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
               motor::ECS<>& playground, motor::ECS<>& terrain,
               example3d::SpectatorControls& spectator,
               const motor::Heightfield& field, motor::MeshHandle raisedObject,
+              motor::MeshHandle plane,
               bool hasHudFont,
               const std::string& hudFontName)
 {
+    if (renderer.shadowDepthTargetSize() != std::pair<int, int>{4096, 4096})
+        throw std::runtime_error("Shadow depth target did not start at 4096 by 4096");
     bool inTerrain = false;
     TerrainScene scene;
     for (int cycle = 0; cycle < 2; ++cycle)
@@ -353,6 +412,7 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
         spectator.setPosition({500.0f, 90.0f, 530.0f});
         game.beginFrame({91, 174, 218, 255});
         drawScene(game, terrain, spectator, SceneMode::Terrain, false, raisedObject, 0);
+        drawShadowPreview(game, renderer, spectator, plane, raisedObject, 0);
         const auto stats = renderer.stats();
         if (stats.drawCalls != terrainDrawables || stats.triangles != terrainTriangles)
             throw std::runtime_error("OpenGL terrain draw totals did not include chunks and raised object");
@@ -404,8 +464,8 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
     unloadTerrain(renderer, terrain, scene);
     std::cout << "GL smoke passed: shared borders, two terrain draw cycles with 100 "
                  "chunks plus a raised box (2,000,012 triangles), directional light "
-                 "pixel comparison, two culled views, two playground returns, and "
-                 "terrain shutdown.\n";
+                 "pixel comparison, 4096-square shadow depth preview, two culled views, "
+                 "two playground returns, and terrain shutdown.\n";
 }
 
 int runBenchmark(motor::Engine& game, motor::Renderer3D& renderer,
@@ -534,7 +594,7 @@ int main(int argc, char** argv)
     if (smoke)
     {
         runSmoke(game, renderer, playground, terrain, spectator, landscape, box,
-                 hasHudFont, hudFontName);
+                 plane, hasHudFont, hudFontName);
         return 0;
     }
     if (benchmark)
@@ -548,6 +608,7 @@ int main(int argc, char** argv)
     int fpsFrames = 0;
     int gameFps = 0;
     bool running = true;
+    bool shadowPreview = false;
     while (running)
     {
         while (const auto event = game.window().pollEvent())
@@ -574,6 +635,12 @@ int main(int argc, char** argv)
                 event->code == motor::InputCode::L)
             {
                 lightDirection = (lightDirection + 1) % 4;
+                continue;
+            }
+            if (event->type == motor::InputEvent::Type::Press &&
+                event->code == motor::InputCode::P)
+            {
+                shadowPreview = !shadowPreview;
                 continue;
             }
             const bool captureChanged = spectator.handle(*event);
@@ -605,6 +672,9 @@ int main(int argc, char** argv)
         const auto visible = drawScene(game, inTerrain ? terrain : playground, spectator,
                                        inTerrain ? SceneMode::Terrain : SceneMode::Playground,
                                        culling, box, lightDirection);
+        if (shadowPreview)
+            drawShadowPreview(game, renderer, spectator, plane, box,
+                              lightDirection);
         const auto stats = renderer.stats();
         const auto loaded = inTerrain ? terrainScene.entities.size() : 0;
         const std::string statsLine = inTerrain
@@ -617,7 +687,7 @@ int main(int argc, char** argv)
             : "Playground | draws " + std::to_string(stats.drawCalls) +
                   " | triangles " + std::to_string(stats.triangles);
         presentStatus(game, hasHudFont, hudFontName, statsLine, gameFps, inTerrain,
-                      lightDirection);
+                      lightDirection, shadowPreview);
     }
     unloadTerrain(renderer, terrain, terrainScene);
     return 0;

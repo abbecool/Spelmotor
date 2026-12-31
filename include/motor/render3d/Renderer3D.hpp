@@ -5,6 +5,7 @@
 #include <motor/render3d/Geometry3D.hpp>
 
 #include <cstdint>
+#include <utility>
 
 namespace motor
 {
@@ -36,6 +37,17 @@ public:
     virtual void draw(MeshHandle mesh, const Mat4& model) = 0;
     virtual void draw(MeshHandle mesh, const Mat4& model,
                       const Material3D& material) = 0;
+    // Render meshes into the renderer-owned directional depth target. The
+    // preview is an optional screen-space diagnostic drawn inside beginPass.
+    virtual void beginShadowDepthPass(const Mat4& lightViewProjection) = 0;
+    virtual void drawShadowDepth(MeshHandle mesh, const Mat4& model) = 0;
+    virtual void endShadowDepthPass() = 0;
+    virtual void drawShadowDepthPreview(int x, int y, int width, int height) = 0;
+    virtual std::pair<int, int> shadowDepthTargetSize() const = 0;
+    void drawShadowDepth(MeshHandle mesh, const CTransform3D& transform)
+    {
+        drawShadowDepth(mesh, transform.modelMatrix());
+    }
     virtual RenderStats3D stats() const = 0;
     void draw(MeshHandle mesh, const CTransform3D& transform)
     {

@@ -13,6 +13,11 @@
 
 namespace motor
 {
+namespace
+{
+constexpr GLint shadowDepthSize = 4096;
+}
+
 OpenGLRenderer3D::OpenGLRenderer3D(OpenGLRenderBackend* backend)
     : m_window(SDL_GL_GetCurrentWindow()), m_context(SDL_GL_GetCurrentContext()),
       m_2dBackend(backend), m_rendererThread(std::this_thread::get_id())
@@ -31,6 +36,14 @@ OpenGLRenderer3D::~OpenGLRenderer3D()
     for (const auto& [id, program] : m_customPrograms)
         glDeleteProgram(program);
     if (m_program) glDeleteProgram(m_program);
+    if (m_shadowDepthTexture) glDeleteTextures(1, &m_shadowDepthTexture);
+    if (m_shadowDepthFramebuffer) glDeleteFramebuffers(1, &m_shadowDepthFramebuffer);
+    if (m_shadowDepthProgram) glDeleteProgram(m_shadowDepthProgram);
+    if (m_shadowPreviewProgram) glDeleteProgram(m_shadowPreviewProgram);
+    if (m_shadowPreviewVertexBuffer)
+        glDeleteBuffers(1, &m_shadowPreviewVertexBuffer);
+    if (m_shadowPreviewVertexArray)
+        glDeleteVertexArrays(1, &m_shadowPreviewVertexArray);
 }
 
 void OpenGLRenderer3D::ensureRendererContext(const char* operation) const
@@ -43,7 +56,7 @@ void OpenGLRenderer3D::ensureRendererContext(const char* operation) const
 
 void OpenGLRenderer3D::ensureOutsidePass(const char* operation) const
 {
-    if (m_passOpen)
+    if (m_passOpen || m_shadowDepthPassOpen)
         throw std::logic_error(std::string(operation) + " must run outside a 3D pass.");
 }
 
@@ -104,6 +117,109 @@ void OpenGLRenderer3D::ensureProgram()
     m_ambientUniform = glGetUniformLocation(m_program, "uAmbient");
     m_directionalUniform = glGetUniformLocation(m_program, "uDirectional");
     m_lightDirectionUniform = glGetUniformLocation(m_program, "uLightDirection");
+}
+
+void OpenGLRenderer3D::ensureShadowDepthTarget()
+{
+    if (m_shadowDepthFramebuffer && m_shadowDepthTexture)
+        return;
+
+    GLint previousDrawFramebuffer = 0;
+    GLint previousReadFramebuffer = 0;
+    GLint previousTexture = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousDrawFramebuffer);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousReadFramebuffer);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+
+    glGenTextures(1, &m_shadowDepthTexture);
+    glBindTexture(GL_TEXTURE_2D, m_shadowDepthTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24,
+                 shadowDepthSize, shadowDepthSize, 0, GL_DEPTH_COMPONENT,
+                 GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    constexpr GLfloat borderDepth[] = {1.0f, 1.0f, 1.0f, 1.0f};
+    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderDepth);
+
+    glGenFramebuffers(1, &m_shadowDepthFramebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_shadowDepthFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                           GL_TEXTURE_2D, m_shadowDepthTexture, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,
+                      static_cast<GLuint>(previousDrawFramebuffer));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,
+                      static_cast<GLuint>(previousReadFramebuffer));
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture));
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+    {
+        if (m_shadowDepthFramebuffer)
+            glDeleteFramebuffers(1, &m_shadowDepthFramebuffer);
+        if (m_shadowDepthTexture)
+            glDeleteTextures(1, &m_shadowDepthTexture);
+        m_shadowDepthFramebuffer = 0;
+        m_shadowDepthTexture = 0;
+        throw std::runtime_error("Could not create the 4096 by 4096 shadow depth target.");
+    }
+}
+
+void OpenGLRenderer3D::ensureShadowDepthProgram()
+{
+    if (m_shadowDepthProgram)
+        return;
+    constexpr char vertexSource[] = R"(
+        #version 330 core
+        layout(location = 0) in vec3 aPosition;
+        uniform mat4 uLightViewProjection;
+        uniform mat4 uModel;
+        void main() {
+            gl_Position = uLightViewProjection * uModel * vec4(aPosition, 1.0);
+        }
+    )";
+    constexpr char fragmentSource[] = R"(
+        #version 330 core
+        void main() { }
+    )";
+    m_shadowDepthProgram = createShaderProgram(vertexSource, fragmentSource);
+    m_shadowViewProjectionUniform =
+        glGetUniformLocation(m_shadowDepthProgram, "uLightViewProjection");
+    m_shadowModelUniform = glGetUniformLocation(m_shadowDepthProgram, "uModel");
+}
+
+void OpenGLRenderer3D::ensureShadowPreviewProgram()
+{
+    if (m_shadowPreviewProgram)
+        return;
+    constexpr char vertexSource[] = R"(
+        #version 330 core
+        layout(location = 0) in vec2 aPosition;
+        layout(location = 1) in vec2 aUv;
+        out vec2 vUv;
+        void main() {
+            gl_Position = vec4(aPosition, 0.0, 1.0);
+            vUv = aUv;
+        }
+    )";
+    constexpr char fragmentSource[] = R"(
+        #version 330 core
+        in vec2 vUv;
+        uniform sampler2D uDepthTexture;
+        out vec4 fragColor;
+        void main() {
+            float depth = texture(uDepthTexture, vUv).r;
+            fragColor = vec4(vec3(depth), 1.0);
+        }
+    )";
+    m_shadowPreviewProgram = createShaderProgram(vertexSource, fragmentSource);
+    m_shadowPreviewTextureUniform =
+        glGetUniformLocation(m_shadowPreviewProgram, "uDepthTexture");
+    glGenVertexArrays(1, &m_shadowPreviewVertexArray);
+    glGenBuffers(1, &m_shadowPreviewVertexBuffer);
 }
 
 OpenGLRenderer3D::Mesh OpenGLRenderer3D::upload(const Geometry3D& geometry)
@@ -279,7 +395,7 @@ void OpenGLRenderer3D::draw(MeshHandle handle, const Mat4& model)
 void OpenGLRenderer3D::draw(MeshHandle handle, const Mat4& model,
                             const Material3D& material)
 {
-    if (!m_passOpen)
+    if (!m_passOpen || m_shadowDepthPassOpen)
         throw std::logic_error("3D geometry can only be drawn inside a 3D pass.");
     const auto found = m_meshes.find(handle.value);
     if (found == m_meshes.end())
@@ -312,9 +428,189 @@ void OpenGLRenderer3D::draw(MeshHandle handle, const Mat4& model,
     m_stats.triangles += submitted / 3;
 }
 
+void OpenGLRenderer3D::beginShadowDepthPass(const Mat4& lightViewProjection)
+{
+    ensureRendererContext("shadow depth pass");
+    ensureOutsidePass("shadow depth pass");
+    if (m_shadowDepthPassOpen)
+        throw std::logic_error("A shadow depth pass is already open.");
+
+    ensureShadowDepthTarget();
+    ensureShadowDepthProgram();
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,
+                  &m_previousShadowState.drawFramebuffer);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,
+                  &m_previousShadowState.readFramebuffer);
+    glGetIntegerv(GL_VIEWPORT, m_previousShadowState.viewport);
+    glGetIntegerv(GL_DEPTH_FUNC, &m_previousShadowState.depthFunction);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &m_previousShadowState.program);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING,
+                  &m_previousShadowState.vertexArray);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &m_previousShadowState.depthWrite);
+    glGetDoublev(GL_DEPTH_CLEAR_VALUE, &m_previousShadowState.clearDepth);
+    m_previousShadowState.depthTest = glIsEnabled(GL_DEPTH_TEST);
+    m_previousShadowState.scissorTest = glIsEnabled(GL_SCISSOR_TEST);
+    m_previousShadowState.cullFace = glIsEnabled(GL_CULL_FACE);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, m_shadowDepthFramebuffer);
+    glViewport(0, 0, shadowDepthSize, shadowDepthSize);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_CULL_FACE);
+    glClearDepth(1.0);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glUseProgram(m_shadowDepthProgram);
+    glUniformMatrix4fv(m_shadowViewProjectionUniform, 1, GL_FALSE,
+                       lightViewProjection.elements.data());
+    m_shadowDepthPassOpen = true;
+}
+
+void OpenGLRenderer3D::drawShadowDepth(MeshHandle handle, const Mat4& model)
+{
+    ensureRendererContext("shadow depth draw");
+    if (!m_shadowDepthPassOpen)
+        throw std::logic_error("Shadow depth geometry can only be drawn inside a shadow depth pass.");
+    const auto found = m_meshes.find(handle.value);
+    if (found == m_meshes.end())
+        throw std::invalid_argument("MeshHandle does not belong to this Renderer3D.");
+    glUseProgram(m_shadowDepthProgram);
+    glUniformMatrix4fv(m_shadowModelUniform, 1, GL_FALSE,
+                       model.elements.data());
+    glBindVertexArray(found->second.vertexArray);
+    glDrawElements(GL_TRIANGLES, found->second.indexCount, GL_UNSIGNED_INT,
+                   nullptr);
+}
+
+void OpenGLRenderer3D::endShadowDepthPass()
+{
+    ensureRendererContext("shadow depth pass end");
+    if (!m_shadowDepthPassOpen)
+        throw std::logic_error("No shadow depth pass is open.");
+    if (m_previousShadowState.depthTest)
+        glEnable(GL_DEPTH_TEST);
+    else
+        glDisable(GL_DEPTH_TEST);
+    if (m_previousShadowState.scissorTest)
+        glEnable(GL_SCISSOR_TEST);
+    else
+        glDisable(GL_SCISSOR_TEST);
+    if (m_previousShadowState.cullFace)
+        glEnable(GL_CULL_FACE);
+    else
+        glDisable(GL_CULL_FACE);
+    glDepthFunc(static_cast<GLenum>(m_previousShadowState.depthFunction));
+    glDepthMask(m_previousShadowState.depthWrite);
+    glClearDepth(m_previousShadowState.clearDepth);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,
+                      static_cast<GLuint>(m_previousShadowState.drawFramebuffer));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,
+                      static_cast<GLuint>(m_previousShadowState.readFramebuffer));
+    glViewport(m_previousShadowState.viewport[0],
+               m_previousShadowState.viewport[1],
+               m_previousShadowState.viewport[2],
+               m_previousShadowState.viewport[3]);
+    glBindVertexArray(static_cast<GLuint>(m_previousShadowState.vertexArray));
+    glUseProgram(static_cast<GLuint>(m_previousShadowState.program));
+    m_shadowDepthPassOpen = false;
+}
+
+void OpenGLRenderer3D::drawShadowDepthPreview(int x, int y, int width,
+                                              int height)
+{
+    ensureRendererContext("shadow depth preview");
+    if (!m_passOpen)
+        throw std::logic_error("Shadow depth preview can only be drawn inside a 3D pass.");
+    if (m_shadowDepthPassOpen || !m_shadowDepthTexture)
+        throw std::logic_error("Shadow depth preview requires a completed shadow depth pass.");
+    GLint viewport[4]{};
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    if (x < 0 || y < 0 || width <= 0 || height <= 0 ||
+        x > viewport[2] - width || y > viewport[3] - height)
+        throw std::out_of_range("Shadow depth preview must fit inside the current viewport.");
+    ensureShadowPreviewProgram();
+
+    const float left = -1.0f + 2.0f * static_cast<float>(x) /
+                                   static_cast<float>(viewport[2]);
+    const float right = -1.0f + 2.0f * static_cast<float>(x + width) /
+                                    static_cast<float>(viewport[2]);
+    const float bottom = -1.0f + 2.0f * static_cast<float>(y) /
+                                     static_cast<float>(viewport[3]);
+    const float top = -1.0f + 2.0f * static_cast<float>(y + height) /
+                                  static_cast<float>(viewport[3]);
+    constexpr float textureMin = 0.0f;
+    constexpr float textureMax = 1.0f;
+    const float vertices[] = {
+        left, bottom, textureMin, textureMin,
+        right, bottom, textureMax, textureMin,
+        right, top, textureMax, textureMax,
+        left, bottom, textureMin, textureMin,
+        right, top, textureMax, textureMax,
+        left, top, textureMin, textureMax};
+
+    GLint previousArrayBuffer = 0;
+    GLint previousVertexArray = 0;
+    GLint previousProgram = 0;
+    GLint previousActiveTexture = 0;
+    GLint previousTexture = 0;
+    GLboolean previousDepthWrite = GL_TRUE;
+    const GLboolean previousDepthTest = glIsEnabled(GL_DEPTH_TEST);
+    const GLboolean previousBlend = glIsEnabled(GL_BLEND);
+    const GLboolean previousCullFace = glIsEnabled(GL_CULL_FACE);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previousArrayBuffer);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVertexArray);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActiveTexture);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &previousDepthWrite);
+
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+    glUseProgram(m_shadowPreviewProgram);
+    glUniform1i(m_shadowPreviewTextureUniform, 0);
+    glBindTexture(GL_TEXTURE_2D, m_shadowDepthTexture);
+    glBindVertexArray(m_shadowPreviewVertexArray);
+    glBindBuffer(GL_ARRAY_BUFFER, m_shadowPreviewVertexBuffer);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+                          reinterpret_cast<void*>(2 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+
+    if (previousDepthTest)
+        glEnable(GL_DEPTH_TEST);
+    else
+        glDisable(GL_DEPTH_TEST);
+    if (previousBlend)
+        glEnable(GL_BLEND);
+    else
+        glDisable(GL_BLEND);
+    if (previousCullFace)
+        glEnable(GL_CULL_FACE);
+    else
+        glDisable(GL_CULL_FACE);
+    glDepthMask(previousDepthWrite);
+    glBindVertexArray(static_cast<GLuint>(previousVertexArray));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previousArrayBuffer));
+    glUseProgram(static_cast<GLuint>(previousProgram));
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture));
+    glActiveTexture(static_cast<GLenum>(previousActiveTexture));
+}
+
+std::pair<int, int> OpenGLRenderer3D::shadowDepthTargetSize() const
+{
+    return {shadowDepthSize, shadowDepthSize};
+}
+
 void OpenGLRenderer3D::beginPass()
 {
-    if (m_passOpen)
+    if (m_passOpen || m_shadowDepthPassOpen)
         throw std::logic_error("An OpenGL 3D pass is already open.");
 
     if (m_2dBackend)
