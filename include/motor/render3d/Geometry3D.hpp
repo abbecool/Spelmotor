@@ -201,7 +201,8 @@ inline HeightfieldChunkDimensions heightfieldChunkDimensions(
 inline TerrainChunk makeHeightfieldChunkValidated(const Heightfield& heightfield,
                                                   std::size_t chunkColumn,
                                                   std::size_t chunkRow,
-                                                  std::size_t chunkSize)
+                                                  std::size_t chunkSize,
+                                                  Vec3 placement = {})
 {
     const auto dimensions = heightfieldChunkDimensions(heightfield, chunkSize);
     const std::size_t cellsX = dimensions.cellsX;
@@ -230,10 +231,16 @@ inline TerrainChunk makeHeightfieldChunkValidated(const Heightfield& heightfield
     chunk.placement = {static_cast<float>(startColumn) * heightfield.spacing,
                        0.0f,
                        static_cast<float>(startRow) * heightfield.spacing};
-    if (!std::isfinite(chunk.placement.x) || !std::isfinite(chunk.placement.z))
+    if (!std::isfinite(placement.x) || !std::isfinite(placement.y) ||
+        !std::isfinite(placement.z) || !std::isfinite(chunk.placement.x) ||
+        !std::isfinite(chunk.placement.z))
     {
-        throw std::length_error("Heightfield chunk placement exceeds the supported coordinate range");
+        throw std::length_error("Heightfield placement exceeds the supported coordinate range");
     }
+    const float chunkWorldX = placement.x + chunk.placement.x;
+    const float chunkWorldZ = placement.z + chunk.placement.z;
+    if (!std::isfinite(chunkWorldX) || !std::isfinite(chunkWorldZ))
+        throw std::length_error("Placed Heightfield chunk exceeds the supported coordinate range");
     chunk.geometry.vertices.reserve(vertexCount);
     chunk.geometry.indices.reserve(cellCount * 6);
     constexpr Color white{255, 255, 255, 255};
@@ -245,10 +252,12 @@ inline TerrainChunk makeHeightfieldChunkValidated(const Heightfield& heightfield
         {
             // Subtract the same rounded global origin used by placement so
             // adjacent local edges reconstruct the exact same world sample.
-            const float x = static_cast<float>(startColumn + column) * heightfield.spacing -
-                            chunk.placement.x;
-            const float z = static_cast<float>(startRow + row) * heightfield.spacing -
-                            chunk.placement.z;
+            const float worldX = placement.x +
+                static_cast<float>(startColumn + column) * heightfield.spacing;
+            const float worldZ = placement.z +
+                static_cast<float>(startRow + row) * heightfield.spacing;
+            const float x = worldX - chunkWorldX;
+            const float z = worldZ - chunkWorldZ;
             const float elevation = heightfield.elevations[
                 (startRow + row) * heightfield.columns + startColumn + column];
             minY = std::min(minY, elevation);
@@ -270,11 +279,9 @@ inline TerrainChunk makeHeightfieldChunkValidated(const Heightfield& heightfield
         }
     }
     chunk.bounds = {{0.0f, minY, 0.0f},
-                    {static_cast<float>(startColumn + chunkColumns - 1) * heightfield.spacing -
-                         chunk.placement.x,
+                    {chunk.geometry.vertices[chunkColumns - 1].position.x,
                      maxY,
-                     static_cast<float>(startRow + chunkRows - 1) * heightfield.spacing -
-                         chunk.placement.z}};
+                     chunk.geometry.vertices[(chunkRows - 1) * chunkColumns].position.z}};
     return chunk;
 }
 } // namespace detail
@@ -282,15 +289,28 @@ inline TerrainChunk makeHeightfieldChunkValidated(const Heightfield& heightfield
 inline TerrainChunk makeHeightfieldChunk(const Heightfield& heightfield,
                                          std::size_t chunkColumn,
                                          std::size_t chunkRow,
-                                         std::size_t chunkSize = 100)
+                                         std::size_t chunkSize = 100,
+                                         Vec3 placement = {})
 {
     detail::validateHeightfield(heightfield);
-    return detail::makeHeightfieldChunkValidated(heightfield, chunkColumn, chunkRow, chunkSize);
+    return detail::makeHeightfieldChunkValidated(heightfield, chunkColumn, chunkRow,
+                                                 chunkSize, placement);
+}
+
+inline TerrainChunk makeHeightfieldChunk(const Heightfield& heightfield,
+                                         std::size_t chunkColumn,
+                                         std::size_t chunkRow,
+                                         Vec3 placement,
+                                         std::size_t chunkSize = 100)
+{
+    return makeHeightfieldChunk(heightfield, chunkColumn, chunkRow,
+                                chunkSize, placement);
 }
 
 // Generates chunks in row-major order (chunk columns vary fastest).
 inline std::vector<TerrainChunk> makeHeightfieldChunks(const Heightfield& heightfield,
-                                                        std::size_t chunkSize = 100)
+                                                        std::size_t chunkSize = 100,
+                                                        Vec3 placement = {})
 {
     detail::validateHeightfield(heightfield);
     const auto dimensions = detail::heightfieldChunkDimensions(heightfield, chunkSize);
@@ -305,27 +325,36 @@ inline std::vector<TerrainChunk> makeHeightfieldChunks(const Heightfield& height
         for (std::size_t column = 0; column < dimensions.chunksX; ++column)
         {
             chunks.push_back(detail::makeHeightfieldChunkValidated(
-                heightfield, column, row, chunkSize));
+                heightfield, column, row, chunkSize, placement));
         }
     }
     return chunks;
 }
 
+inline std::vector<TerrainChunk> makeHeightfieldChunks(const Heightfield& heightfield,
+                                                        Vec3 placement,
+                                                        std::size_t chunkSize = 100)
+{
+    return makeHeightfieldChunks(heightfield, chunkSize, placement);
+}
+
 // Converts a Game-owned Heightfield into white, indexed geometry in local space.
 // The source elevations remain owned and unchanged by the caller.
-inline Geometry3D makeHeightfieldGeometry(const Heightfield& heightfield)
+inline Geometry3D makeHeightfieldGeometry(const Heightfield& heightfield,
+                                          Vec3 placement = {})
 {
     detail::validateHeightfield(heightfield);
     const std::size_t regionSize = std::max(heightfield.columns - 1,
                                             heightfield.rows - 1);
-    return detail::makeHeightfieldChunkValidated(heightfield, 0, 0, regionSize).geometry;
+    return detail::makeHeightfieldChunkValidated(heightfield, 0, 0, regionSize,
+                                                 placement).geometry;
 }
 
 // Returns the rendered terrain face at a world-space horizontal position.
 // The Heightfield is laid out from placement along +X and +Z. Positions on
 // the outer sample edges are included; positions outside the grid return nullopt.
 inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
-    const Heightfield& heightfield, float worldX, float worldZ, Vec3 placement = {})
+    const Heightfield& heightfield, double worldX, double worldZ, Vec3 placement = {})
 {
     detail::validateHeightfieldShape(heightfield);
     if (!std::isfinite(worldX) || !std::isfinite(worldZ) ||
@@ -337,7 +366,7 @@ inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
 
     const auto sampleWorldCoordinate = [spacing = heightfield.spacing](
                                           float origin, std::size_t index) {
-        return origin + static_cast<float>(index) * spacing;
+        return static_cast<double>(origin + static_cast<float>(index) * spacing);
     };
     const float maxWorldX = sampleWorldCoordinate(placement.x, heightfield.columns - 1);
     const float maxWorldZ = sampleWorldCoordinate(placement.z, heightfield.rows - 1);
@@ -346,7 +375,7 @@ inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
     {
         return std::nullopt;
     }
-    const auto cellAt = [&](float origin, std::size_t count, float query) {
+    const auto cellAt = [&](float origin, std::size_t count, double query) {
         std::size_t low = 0;
         std::size_t high = count;
         while (low < high)
@@ -358,13 +387,13 @@ inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
                 high = middle;
         }
         const std::size_t index = low == count ? count - 2 : low - 1;
-        const float first = sampleWorldCoordinate(origin, index);
-        const float second = sampleWorldCoordinate(origin, index + 1);
-        const float width = second - first;
+        const double first = sampleWorldCoordinate(origin, index);
+        const double second = sampleWorldCoordinate(origin, index + 1);
+        const double width = second - first;
         if (!(width > 0.0f))
             return std::pair<std::size_t, double>{count, 0.0};
         return std::pair<std::size_t, double>{
-            index, (static_cast<double>(query) - first) / width};
+            index, (query - first) / width};
     };
     const auto [column, localX] = cellAt(placement.x, heightfield.columns, worldX);
     const auto [row, localZ] = cellAt(placement.z, heightfield.rows, worldZ);
@@ -384,10 +413,12 @@ inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
 
     // Mesh generation uses triangles UL-LL-LR and UL-LR-UR. The diagonal is
     // localX == localZ, so select the exact rendered triangle at the query.
-    const float cellWidthX = sampleWorldCoordinate(placement.x, column + 1) -
-                             sampleWorldCoordinate(placement.x, column);
-    const float cellWidthZ = sampleWorldCoordinate(placement.z, row + 1) -
-                             sampleWorldCoordinate(placement.z, row);
+    const float cellWidthX = static_cast<float>(
+        sampleWorldCoordinate(placement.x, column + 1) -
+        sampleWorldCoordinate(placement.x, column));
+    const float cellWidthZ = static_cast<float>(
+        sampleWorldCoordinate(placement.z, row + 1) -
+        sampleWorldCoordinate(placement.z, row));
     const Vec3 ul{0.0f, static_cast<float>(upperLeft), 0.0f};
     const Vec3 ur{cellWidthX, static_cast<float>(upperRight), 0.0f};
     const Vec3 ll{0.0f, static_cast<float>(lowerLeft), cellWidthZ};
@@ -407,8 +438,8 @@ inline std::optional<HeightfieldGroundFace> heightfieldGroundFace(
 }
 
 inline std::optional<float> heightfieldGroundHeight(const Heightfield& heightfield,
-                                                    float worldX,
-                                                    float worldZ,
+                                                    double worldX,
+                                                    double worldZ,
                                                     Vec3 placement = {})
 {
     const auto face = heightfieldGroundFace(heightfield, worldX, worldZ, placement);

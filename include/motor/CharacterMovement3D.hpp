@@ -106,8 +106,8 @@ void updateHeightfieldCharacterMovement(ECS<Offset>& world,
             {
                 for (std::size_t column = 1; column + 1 < heightfield.columns; ++column)
                 {
-                    const double x = static_cast<double>(placement.x) +
-                                     static_cast<double>(column) * heightfield.spacing;
+                    const double x = static_cast<double>(placement.x +
+                        static_cast<float>(column) * heightfield.spacing);
                     addBoundary((x - startX) / travelX);
                 }
             }
@@ -115,8 +115,8 @@ void updateHeightfieldCharacterMovement(ECS<Offset>& world,
             {
                 for (std::size_t row = 1; row + 1 < heightfield.rows; ++row)
                 {
-                    const double z = static_cast<double>(placement.z) +
-                                     static_cast<double>(row) * heightfield.spacing;
+                    const double z = static_cast<double>(placement.z +
+                        static_cast<float>(row) * heightfield.spacing);
                     addBoundary((z - startZ) / travelZ);
                 }
             }
@@ -130,12 +130,24 @@ void updateHeightfieldCharacterMovement(ECS<Offset>& world,
                 const double z = std::clamp(
                     static_cast<double>(startZ) + travelZ * amount,
                     static_cast<double>(minZ), static_cast<double>(maxZ));
-                const auto column = std::min(
-                    static_cast<std::size_t>((x - placement.x) / heightfield.spacing),
-                    heightfield.columns - 2);
-                const auto row = std::min(
-                    static_cast<std::size_t>((z - placement.z) / heightfield.spacing),
-                    heightfield.rows - 2);
+                const auto findCell = [&](float origin, std::size_t count,
+                                          double coordinate) {
+                    std::size_t low = 0;
+                    std::size_t high = count;
+                    while (low < high)
+                    {
+                        const std::size_t middle = low + (high - low) / 2;
+                        const double sample = static_cast<double>(origin +
+                            static_cast<float>(middle) * heightfield.spacing);
+                        if (sample <= coordinate)
+                            low = middle + 1;
+                        else
+                            high = middle;
+                    }
+                    return low == count ? count - 2 : low - 1;
+                };
+                const auto column = findCell(placement.x, heightfield.columns, x);
+                const auto row = findCell(placement.z, heightfield.rows, z);
                 return std::pair{column, row};
             };
             const auto cellBoundaries = boundaries;
@@ -143,12 +155,27 @@ void updateHeightfieldCharacterMovement(ECS<Offset>& world,
             {
                 const double middle = (cellBoundaries[index] + cellBoundaries[index + 1]) * 0.5;
                 const auto [column, row] = cellAt(middle);
-                const double diagonal = static_cast<double>(placement.z) - placement.x +
-                    (static_cast<double>(row) - static_cast<double>(column)) * heightfield.spacing;
-                const double denominator = static_cast<double>(travelZ) - travelX;
-                if (denominator != 0.0)
-                    addBoundary((diagonal - (static_cast<double>(startZ) - startX)) /
-                                denominator);
+                const double x0 = static_cast<double>(placement.x +
+                    static_cast<float>(column) * heightfield.spacing);
+                const double x1 = static_cast<double>(placement.x +
+                    static_cast<float>(column + 1) * heightfield.spacing);
+                const double z0 = static_cast<double>(placement.z +
+                    static_cast<float>(row) * heightfield.spacing);
+                const double z1 = static_cast<double>(placement.z +
+                    static_cast<float>(row + 1) * heightfield.spacing);
+                const double widthX = x1 - x0;
+                const double widthZ = z1 - z0;
+                if (widthX > 0.0 && widthZ > 0.0)
+                {
+                    const double fractionAtStart =
+                        (static_cast<double>(startX) - x0) / widthX -
+                        (static_cast<double>(startZ) - z0) / widthZ;
+                    const double fractionTravel =
+                        static_cast<double>(travelX) / widthX -
+                        static_cast<double>(travelZ) / widthZ;
+                    if (fractionTravel != 0.0)
+                        addBoundary(-fractionAtStart / fractionTravel);
+                }
             }
             std::sort(boundaries.begin(), boundaries.end());
             boundaries.erase(std::unique(boundaries.begin(), boundaries.end()),
@@ -158,8 +185,8 @@ void updateHeightfieldCharacterMovement(ECS<Offset>& world,
             for (std::size_t index = 0; index + 1 < boundaries.size(); ++index)
             {
                 const double middle = (boundaries[index] + boundaries[index + 1]) * 0.5;
-                const float x = static_cast<float>(startX + travelX * middle);
-                const float z = static_cast<float>(startZ + travelZ * middle);
+                const double x = startX + travelX * middle;
+                const double z = startZ + travelZ * middle;
                 const auto face = heightfieldGroundFace(heightfield, x, z, placement);
                 if (face && face->normal.y > 0.0f)
                 {

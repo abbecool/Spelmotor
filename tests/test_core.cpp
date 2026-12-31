@@ -671,6 +671,27 @@ void testHeightfieldChunks()
     require(seamFace->normal.x < -0.99f && seamFace->normal.y > 0.04f &&
                 seamFace->normal.y < 0.05f,
             "large placed seam normal must use the rounded rendered cell width");
+
+    const motor::Heightfield placedChunksField{3, 2,
+        {0.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f}, 0.1f};
+    const motor::Vec3 placedChunksOrigin{1000000.0f, 0.0f, 0.0f};
+    const auto placedChunks = motor::makeHeightfieldChunks(
+        placedChunksField, placedChunksOrigin, 1);
+    const auto& placedRightChunk = placedChunks[1];
+    const float renderedEndpoint =
+        placedChunksOrigin.x + placedRightChunk.placement.x +
+        placedRightChunk.geometry.vertices[1].position.x;
+    const float queriedEndpoint = placedChunksOrigin.x + 2.0f * placedChunksField.spacing;
+    const auto placedEndpointFace = motor::heightfieldGroundFace(
+        placedChunksField, queriedEndpoint, 0.05f, placedChunksOrigin);
+    const auto placedMiddleFace = motor::heightfieldGroundFace(
+        placedChunksField, placedChunksOrigin.x + 0.15625f, 0.05f,
+        placedChunksOrigin);
+    require(placedChunks.size() == 2 && renderedEndpoint == queriedEndpoint &&
+                placedEndpointFace && placedEndpointFace->height == 1.0f &&
+                placedMiddleFace && placedMiddleFace->normal == motor::Vec3{0.0f, 1.0f, 0.0f},
+            "placed chunk vertices, endpoint queries and far-cell normals must share rounded world samples");
+
     const auto fractionalChunks = motor::makeHeightfieldChunks(fractional, 1);
     const auto fractionalWhole = motor::makeHeightfieldGeometry(fractional);
     for (std::size_t chunkIndex = 0; chunkIndex < fractionalChunks.size(); ++chunkIndex)
@@ -890,6 +911,34 @@ void testHeightfieldCharacterMovement()
                                         {1.0f, 2.0f, 1.0f});
     require(downhill.x < 1.0f && crossSlope.z < 1.0f,
             "a steep face must still allow downhill and cross-slope travel");
+
+    // Preserve the double interval sample at large placed coordinates. A
+    // float midpoint can round onto the far (flat) sample seam and hide the
+    // steep face crossed by this short step.
+    const auto movePlacedStep = [&](float spacing, float origin, float startOffset,
+                                    float distance, std::vector<float> elevations,
+                                    float yaw = 1.57079632679f) {
+        const motor::Heightfield field{elevations.size() / 2, 2,
+                                       std::move(elevations), spacing};
+        motor::ECS<> world;
+        const auto entity = makeCharacter(world, {origin + startOffset, 0.0f, 0.0f});
+        auto& movement = addMovement(world, entity);
+        movement.input = {0.0f, 1.0f};
+        movement.walkingSpeed = distance;
+        const motor::Vec3 placement{origin, 0.0f, 0.0f};
+        motor::updateHeightfieldCharacterMovement(world, field, 1.0f, yaw, placement);
+        return world.getComponent<motor::CTransform3D>(entity).position;
+    };
+    const auto roundedMidpointAscent = movePlacedStep(
+        0.1f, 500000.0f, 0.15625f, 0.03125f,
+        {0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f});
+    require(roundedMidpointAscent.x == 500000.15625f,
+            "placed short uphill step must be blocked when its float midpoint rounds onto the far seam");
+    const auto halfSpacingAscent = movePlacedStep(
+        0.125f, 1000000.0f, 0.0625f, 0.0625f,
+        {0.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f});
+    require(halfSpacingAscent.x == 1000000.0625f,
+            "placed half-spacing uphill step must not round its midpoint onto the flat seam");
 
     // A diagonal climb crosses the rendered mesh's cell and triangle
     // boundaries. Its directional grade has the same 45 degree limit.
