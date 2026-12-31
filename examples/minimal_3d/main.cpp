@@ -38,12 +38,6 @@ motor::Vec3 terrainLightDirection(int direction)
     return directions[direction % 4];
 }
 
-const char* terrainLightName(int direction)
-{
-    constexpr const char* names[] = {"north", "west", "south", "east"};
-    return names[direction % 4];
-}
-
 motor::Heightfield makeLandscape(std::size_t side = sampleSide)
 {
     motor::Heightfield field;
