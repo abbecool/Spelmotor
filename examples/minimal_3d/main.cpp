@@ -27,6 +27,22 @@ constexpr std::size_t chunkSide = 100;
 constexpr std::size_t expectedChunks = 100;
 constexpr std::uint64_t expectedTriangles = 2'000'000;
 constexpr float terrainFarPlane = 2000.0f;
+constexpr std::size_t terrainDrawables = expectedChunks + 1;
+constexpr std::uint64_t terrainTriangles = expectedTriangles + 12;
+
+motor::Vec3 terrainLightDirection(int direction)
+{
+    constexpr motor::Vec3 directions[] = {
+        {0.0f, 0.0f, 1.0f}, {-1.0f, 0.0f, 0.0f},
+        {0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}};
+    return directions[direction % 4];
+}
+
+const char* terrainLightName(int direction)
+{
+    constexpr const char* names[] = {"north", "west", "south", "east"};
+    return names[direction % 4];
+}
 
 motor::Heightfield makeLandscape(std::size_t side = sampleSide)
 {
@@ -99,6 +115,57 @@ TerrainScene loadTerrain(motor::Renderer3D& renderer,
     TerrainScene scene;
     const auto generationStart = Clock::now();
     auto chunks = motor::makeHeightfieldChunks(field, cellsPerChunk);
+    // Check adjacent generated meshes in world coordinates before upload. The
+    // chunk generator retains the shared edge sample in both meshes.
+    const auto columns = (field.columns - 1 + cellsPerChunk - 1) / cellsPerChunk;
+    const auto localVertex = [](const motor::TerrainChunk& chunk,
+                                std::size_t index) -> const motor::Vertex3D& {
+        return chunk.geometry.vertices.at(index);
+    };
+    for (std::size_t row = 0; row < (field.rows - 1 + cellsPerChunk - 1) / cellsPerChunk; ++row)
+    {
+        for (std::size_t column = 0; column + 1 < columns; ++column)
+        {
+            const auto& left = chunks[row * columns + column];
+            const auto& right = chunks[row * columns + column + 1];
+            const auto leftRows = static_cast<std::size_t>(
+                std::lround((left.bounds.maximum.z - left.bounds.minimum.z) / field.spacing)) + 1;
+            const auto leftColumns = static_cast<std::size_t>(
+                std::lround((left.bounds.maximum.x - left.bounds.minimum.x) / field.spacing)) + 1;
+            const auto rightColumns = static_cast<std::size_t>(
+                std::lround((right.bounds.maximum.x - right.bounds.minimum.x) / field.spacing)) + 1;
+            for (std::size_t z = 0; z < leftRows; ++z)
+            {
+                const auto& a = localVertex(left, z * leftColumns + leftColumns - 1).position;
+                const auto& b = localVertex(right, z * rightColumns).position;
+                if (a.y != b.y || left.placement.x + a.x != right.placement.x + b.x ||
+                    left.placement.z + a.z != right.placement.z + b.z)
+                    throw std::runtime_error("Adjacent terrain chunks have a mismatched shared border");
+            }
+        }
+        if (row + 1 < (field.rows - 1 + cellsPerChunk - 1) / cellsPerChunk)
+        {
+            for (std::size_t column = 0; column < columns; ++column)
+            {
+                const auto& back = chunks[row * columns + column];
+                const auto& front = chunks[(row + 1) * columns + column];
+                const auto backColumns = static_cast<std::size_t>(
+                    std::lround((back.bounds.maximum.x - back.bounds.minimum.x) / field.spacing)) + 1;
+                const auto backRows = static_cast<std::size_t>(
+                    std::lround((back.bounds.maximum.z - back.bounds.minimum.z) / field.spacing)) + 1;
+                const auto frontColumns = static_cast<std::size_t>(
+                    std::lround((front.bounds.maximum.x - front.bounds.minimum.x) / field.spacing)) + 1;
+                for (std::size_t x = 0; x < backColumns; ++x)
+                {
+                    const auto& a = localVertex(back, (backRows - 1) * backColumns + x).position;
+                    const auto& b = localVertex(front, x).position;
+                    if (a.y != b.y || back.placement.x + a.x != front.placement.x + b.x ||
+                        back.placement.z + a.z != front.placement.z + b.z)
+                        throw std::runtime_error("Adjacent terrain chunks have a mismatched shared border");
+                }
+            }
+        }
+    }
     scene.generationMs = std::chrono::duration<double, std::milli>(
         Clock::now() - generationStart).count();
     scene.meshes.reserve(chunks.size());
@@ -168,7 +235,9 @@ enum class SceneMode { Playground, Terrain };
 
 std::size_t drawScene(motor::Engine& game, motor::ECS<>& world,
                       example3d::SpectatorControls& spectator,
-                      SceneMode mode, bool culling)
+                      SceneMode mode, bool culling,
+                      motor::MeshHandle raisedObject, int lightDirection,
+                      bool includeRaisedObject = true)
 {
     auto& renderer = game.renderer3D();
     auto camera = spectator.camera();
@@ -178,28 +247,33 @@ std::size_t drawScene(motor::Engine& game, motor::ECS<>& world,
     renderer.beginPass();
     renderer.setCamera(camera);
     std::size_t visibleChunks = 0;
-    if (inTerrain && culling)
+    if (inTerrain)
     {
         const auto size = game.window().pixelSize();
         const motor::ViewFrustum3D frustum(camera, size.w, size.h);
-        motor::submitWorld3D(world, renderer, frustum);
-        visibleChunks = static_cast<std::size_t>(renderer.stats().drawCalls);
+        motor::Material3D lit;
+        lit.lightingEnabled = true;
+        lit.lightDirection = terrainLightDirection(lightDirection);
+        for (const auto& [entity, mesh, transform] :
+             world.constView<motor::CMesh, motor::CTransform3D>())
+        {
+            if (culling && world.hasComponent<motor::CBounds3D>(entity))
+            {
+                const auto& bounds = world.getComponent<motor::CBounds3D>(entity);
+                if (!frustum.intersects({bounds.minimum, bounds.maximum}, transform))
+                    continue;
+            }
+            ++visibleChunks;
+            renderer.draw(mesh.mesh, transform, lit);
+        }
+        motor::CTransform3D raised;
+        raised.position = {500.0f, 34.0f, 430.0f};
+        raised.scale = {8.0f, 8.0f, 8.0f};
+        if (includeRaisedObject)
+            renderer.draw(raisedObject, raised, lit);
     }
     else
     {
-        if (inTerrain)
-        {
-            const auto size = game.window().pixelSize();
-            const motor::ViewFrustum3D frustum(camera, size.w, size.h);
-            for (const auto entity : world.ViewEntities<motor::CBounds3D,
-                                                         motor::CTransform3D, motor::CMesh>())
-            {
-                const auto& bounds = world.getComponent<motor::CBounds3D>(entity);
-                const auto& transform = world.getComponent<motor::CTransform3D>(entity);
-                if (frustum.intersects({bounds.minimum, bounds.maximum}, transform))
-                    ++visibleChunks;
-            }
-        }
         motor::submitWorld3D(world, renderer);
     }
     renderer.endPass();
@@ -231,14 +305,14 @@ void switchScene(motor::Renderer3D& renderer, motor::ECS<>& terrain,
 }
 
 void presentStatus(motor::Engine& game, bool hasHudFont,
-                   const std::string& hudFontName, const std::string& status,
-                   int gameFps, bool inTerrain)
+                      const std::string& hudFontName, const std::string& status,
+                   int gameFps, bool inTerrain, int lightDirection)
 {
     if (hasHudFont)
     {
         auto& hud = game.renderer();
-        hud.fillRect({12.0f, 12.0f, 640.0f, 156.0f}, {0, 0, 0, 190});
-        hud.drawText({"Click: capture mouse | T: switch Scene | C: culling",
+        hud.fillRect({12.0f, 12.0f, 640.0f, 190.0f}, {0, 0, 0, 190});
+        hud.drawText({"Click: capture mouse | T: Scene | C: culling | L: light",
                       hudFontName, {20.0f, 18.0f, 610.0f, 22.0f},
                       {255, 255, 255, 255}});
         hud.drawText({"W/S: forward/back    A/D: strafe", hudFontName,
@@ -269,7 +343,8 @@ void presentStatus(motor::Engine& game, bool hasHudFont,
 void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
               motor::ECS<>& playground, motor::ECS<>& terrain,
               example3d::SpectatorControls& spectator,
-              const motor::Heightfield& field, bool hasHudFont,
+              const motor::Heightfield& field, motor::MeshHandle raisedObject,
+              bool hasHudFont,
               const std::string& hudFontName)
 {
     bool inTerrain = false;
@@ -283,41 +358,65 @@ void runSmoke(motor::Engine& game, motor::Renderer3D& renderer,
             throw std::runtime_error("Terrain Scene must have one entity per chunk");
         spectator.setPosition({500.0f, 90.0f, 530.0f});
         game.beginFrame({91, 174, 218, 255});
-        drawScene(game, terrain, spectator, SceneMode::Terrain, false);
+        drawScene(game, terrain, spectator, SceneMode::Terrain, false, raisedObject, 0);
         const auto stats = renderer.stats();
-        if (stats.drawCalls != expectedChunks || stats.triangles != expectedTriangles)
-            throw std::runtime_error("OpenGL terrain draw totals did not match 100/2,000,000");
-        presentStatus(game, hasHudFont, hudFontName, "Terrain smoke | culling off", 0, true);
+        if (stats.drawCalls != terrainDrawables || stats.triangles != terrainTriangles)
+            throw std::runtime_error("OpenGL terrain draw totals did not include chunks and raised object");
+        presentStatus(game, hasHudFont, hudFontName, "Terrain smoke | culling off", 0, true, 0);
 
         spectator.setPosition({500.0f, 90.0f, 500.0f});
         game.beginFrame({91, 174, 218, 255});
-        drawScene(game, terrain, spectator, SceneMode::Terrain, true);
+        drawScene(game, terrain, spectator, SceneMode::Terrain, true, raisedObject, 1);
         const auto culled = renderer.stats();
-        if (culled.drawCalls == 0 || culled.drawCalls >= expectedChunks)
+        if (culled.drawCalls <= 1 || culled.drawCalls >= terrainDrawables)
             throw std::runtime_error("Terrain frustum smoke did not filter off-screen chunks");
-        presentStatus(game, hasHudFont, hudFontName, "Terrain smoke | culling on", 0, true);
+        presentStatus(game, hasHudFont, hudFontName, "Terrain smoke | culling on", 0, true, 1);
+
+        const auto north = example3d::renderPose(
+            game, spectator, {500.0f, 90.0f, 530.0f}, false,
+            [&](bool useCulling) {
+                drawScene(game, terrain, spectator, SceneMode::Terrain,
+                          useCulling, raisedObject, 0);
+            });
+        const auto west = example3d::renderPose(
+            game, spectator, {500.0f, 90.0f, 530.0f}, false,
+            [&](bool useCulling) {
+                drawScene(game, terrain, spectator, SceneMode::Terrain,
+                          useCulling, raisedObject, 1);
+            });
+        if (!example3d::containsTerrainPixel(north) || north == west)
+            throw std::runtime_error("Changing terrain light direction did not change visible pixels");
+        const auto terrainWithoutRaisedObject = example3d::renderPose(
+            game, spectator, {500.0f, 90.0f, 530.0f}, false,
+            [&](bool useCulling) {
+                drawScene(game, terrain, spectator, SceneMode::Terrain,
+                          useCulling, raisedObject, 0, false);
+            });
+        if (north == terrainWithoutRaisedObject)
+            throw std::runtime_error("Raised terrain box did not change visible pixels");
 
         switchScene(renderer, terrain, scene, inTerrain, spectator, field, false,
                     game.window());
         if (!terrain.ViewEntities<motor::CMesh, motor::CTransform3D>().empty())
             throw std::runtime_error("Terrain Scene entities survived a switch to playground");
         game.beginFrame({91, 174, 218, 255});
-        drawScene(game, playground, spectator, SceneMode::Playground, false);
+        drawScene(game, playground, spectator, SceneMode::Playground, false, raisedObject, 0);
         if (renderer.stats().drawCalls != 11)
             throw std::runtime_error("Playground did not restore its 11 drawables");
-        presentStatus(game, hasHudFont, hudFontName, "Playground smoke", 0, false);
+        presentStatus(game, hasHudFont, hudFontName, "Playground smoke", 0, false, 0);
     }
     switchScene(renderer, terrain, scene, inTerrain, spectator, field, true,
                 game.window());
     unloadTerrain(renderer, terrain, scene);
-    std::cout << "GL smoke passed: 2 terrain draw cycles, 100 draws and 2,000,000 "
-                 "triangles each, 2 culled views, 2 playground returns and active "
+    std::cout << "GL smoke passed: shared borders, two terrain draw cycles with 100 "
+                 "chunks plus a raised box (2,000,012 triangles), directional light "
+                 "pixel comparison, two culled views, two playground returns, and "
                  "terrain shutdown.\n";
 }
 
 int runBenchmark(motor::Engine& game, motor::Renderer3D& renderer,
                  motor::ECS<>& terrain, const motor::Heightfield& large,
-                 double largeSampleGenerationMs)
+                 motor::MeshHandle raisedObject, double largeSampleGenerationMs)
 {
     const auto size = game.window().pixelSize();
     if (size.w != 1920 || size.h != 1080)
@@ -339,7 +438,8 @@ int runBenchmark(motor::Engine& game, motor::Renderer3D& renderer,
         example3d::SpectatorControls spectator;
         const float radius = field.columns == 101 ? 20.0f : 200.0f;
         const auto draw = [&](bool useCulling) {
-            drawScene(game, terrain, spectator, SceneMode::Terrain, useCulling);
+            drawScene(game, terrain, spectator, SceneMode::Terrain, useCulling,
+                      raisedObject, 0);
         };
         const auto unfiltered = example3d::runBenchmarkMode(
             game, spectator, position, radius, false, draw);
@@ -436,15 +536,16 @@ int main(int argc, char** argv)
     TerrainScene terrainScene;
     bool inTerrain = false;
     bool culling = false;
+    int lightDirection = 0;
     if (smoke)
     {
-        runSmoke(game, renderer, playground, terrain, spectator, landscape,
+        runSmoke(game, renderer, playground, terrain, spectator, landscape, box,
                  hasHudFont, hudFontName);
         return 0;
     }
     if (benchmark)
     {
-        const auto status = runBenchmark(game, renderer, terrain, landscape,
+        const auto status = runBenchmark(game, renderer, terrain, landscape, box,
                                          landscapeGenerationMs);
         return status;
     }
@@ -475,6 +576,12 @@ int main(int argc, char** argv)
                 culling = !culling;
                 continue;
             }
+            if (event->type == motor::InputEvent::Type::Press &&
+                event->code == motor::InputCode::L)
+            {
+                lightDirection = (lightDirection + 1) % 4;
+                continue;
+            }
             const bool captureChanged = spectator.handle(*event);
             if (captureChanged)
                 game.window().setMouseCapture(spectator.captured());
@@ -503,7 +610,7 @@ int main(int argc, char** argv)
         }
         const auto visible = drawScene(game, inTerrain ? terrain : playground, spectator,
                                        inTerrain ? SceneMode::Terrain : SceneMode::Playground,
-                                       culling);
+                                       culling, box, lightDirection);
         const auto stats = renderer.stats();
         const auto loaded = inTerrain ? terrainScene.entities.size() : 0;
         const std::string statsLine = inTerrain
@@ -515,7 +622,8 @@ int main(int argc, char** argv)
                   "ms upload " + std::to_string(static_cast<int>(terrainScene.uploadMs)) + "ms"
             : "Playground | draws " + std::to_string(stats.drawCalls) +
                   " | triangles " + std::to_string(stats.triangles);
-        presentStatus(game, hasHudFont, hudFontName, statsLine, gameFps, inTerrain);
+        presentStatus(game, hasHudFont, hudFontName, statsLine, gameFps, inTerrain,
+                      lightDirection);
     }
     unloadTerrain(renderer, terrain, terrainScene);
     return 0;

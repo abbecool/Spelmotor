@@ -2,7 +2,11 @@
 
 This template opens an OpenGL 3.3 window and starts with a plane and shared
 colored boxes. Press T to switch to a deterministic 1 km² synthetic
-Heightfield, then T again to return to the playground. Left click captures the
+Heightfield, then T again to return to the playground. Terrain chunks use
+directional flat lighting and a raised colored box makes the heightfield's
+elevation visible. Press L in terrain to cycle the light direction through
+north, west, south and east; compare the same ridge or slope after each press
+to see its faces brighten and darken. Left click captures the
 mouse. Move the mouse to look, use W/S to fly forward and backward with the
 view pitch, A/D to strafe, Space to rise and Shift to descend. Terrain flight
 uses 10 m/s; hold Ctrl for 50 m/s. Press C in terrain to toggle View frustum
@@ -51,11 +55,24 @@ build/motor_minimal_game_3d.exe --smoke --no-font
 ```
 
 The smoke check loads and releases the terrain twice, submits each terrain
-Scene to OpenGL with culling disabled, verifies 100 draws and 2,000,000
-triangles, checks a culled view removes off-screen chunks, and confirms the 11
+Scene to OpenGL with culling disabled, verifies 100 chunk draws plus the raised
+box (101 draws and 2,000,012 triangles), checks a culled view removes
+off-screen chunks, and confirms the 11
 playground entities draw again after each switch. Run `--smoke` without
 `--no-font` after placing a font at `build/assets/Minecraft.ttf` to exercise
 the font-enabled path too. It prints a pass line or exits with an error.
+
+For the lighting and chunk-boundary demonstration, launch
+`motor_minimal_game_3d --no-font` from this directory, press T and then L to
+compare the four directions. The template's synthetic Heightfield uses shared
+edge samples across all indexed chunks; startup checks matching world-space
+edge positions and elevations. Its `--smoke --no-font` path additionally
+checks that the four-direction lighting changes framebuffer pixels, that a
+raised box is submitted with the terrain, that frustum culling and return to
+the playground still work, and that terrain resources unload cleanly. No game
+assets are needed for this check.
+Linux run details and verification evidence are in
+[`docs/terrain-lighting-verification.md`](../../docs/terrain-lighting-verification.md).
 
 ## Repeatable terrain benchmark
 
