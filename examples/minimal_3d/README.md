@@ -72,11 +72,16 @@ caster. The template's synthetic Heightfield uses shared
 edge samples across all indexed chunks; startup checks matching world-space
 edge positions and elevations. Its `--smoke --no-font` path additionally
 checks that the four-direction lighting changes framebuffer pixels, that a
-raised box is submitted with the terrain, that frustum culling and return to
-the playground still work, and that terrain resources unload cleanly. No game
-assets are needed for this check.
+raised box is submitted with the terrain, and that an off-camera synthetic box
+changes the visible receiver pixels through a shadow, moving the box moves the
+shadow, frustum culling and return to the playground still work, and terrain
+resources unload cleanly. The renderer tests also check a synthetic ridge
+shadow and that unlit/disabled materials retain their output. No game assets
+are needed for this check.
 Linux run details and verification evidence are in
 [`docs/terrain-lighting-verification.md`](../../docs/terrain-lighting-verification.md).
+Shadow behavior and exact checks are recorded in
+[`docs/shadow-casting-verification.md`](../../docs/shadow-casting-verification.md).
 
 ## Repeatable terrain benchmark
 

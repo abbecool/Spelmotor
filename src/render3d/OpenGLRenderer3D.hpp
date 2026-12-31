@@ -58,6 +58,7 @@ class OpenGLRenderer3D final : public Renderer3D
     PassState m_previousState;
     bool m_passOpen = false;
     bool m_shadowDepthPassOpen = false;
+    bool m_shadowDepthMapValid = false;
     bool m_depthClearPending = true;
     RenderStats3D m_stats;
     GLuint m_program = 0;
@@ -76,9 +77,13 @@ class OpenGLRenderer3D final : public Renderer3D
     GLint m_modelUniform = -1;
     GLint m_tintUniform = -1;
     GLint m_lightingEnabledUniform = -1;
+    GLint m_shadowsEnabledUniform = -1;
     GLint m_ambientUniform = -1;
     GLint m_directionalUniform = -1;
     GLint m_lightDirectionUniform = -1;
+    GLint m_shadowLightViewProjectionUniform = -1;
+    GLint m_shadowDepthTextureUniform = -1;
+    Mat4 m_shadowLightViewProjection = Mat4::identity();
     MeshHandle m_box{};
     MeshHandle m_plane{};
     std::unordered_map<std::uint32_t, Mesh> m_meshes;
